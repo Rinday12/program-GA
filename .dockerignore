@@ -1,0 +1,17 @@
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.DS_Store
+src/.DS_Store
+src/encryption_history.db
+src/uploads/
+src/results/
+src/app_main_backup.py
+src/app_main_backup_v2.py
+src/run_5001.py
+src/tempCodeRunnerFile.py
+*.md
+docs/
+.env

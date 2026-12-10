@@ -1,0 +1,14 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.db
+*.log
+uploads/
+results/
+.env
+.DS_Store
+src/app_main_backup.py
+src/app_main_backup_v2.py
+src/run_5001.py
+src/tempCodeRunnerFile.py

@@ -1,0 +1,1103 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Optimasi Kunci Kriptografi</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <style>
+        body { background-color: #ebf5fb; font-family: 'Segoe UI', sans-serif; }
+        .card-header { background-color: #0d6efd !important; color: white !important; font-weight: 600; text-transform: uppercase; border-bottom: 2px solid #0a58ca; }
+        .card { border: 1px solid #cfe2ff; box-shadow: 0 4px 6px rgba(13, 110, 253, 0.1); }
+        .section-icon { margin-right: 8px; }
+        .log-container { max-height: 400px; overflow-y: auto; background: #f8f9fa; border: 1px solid #dee2e6; padding: 15px; font-size: 0.85rem; border-left: 4px solid #0d6efd; }
+        .btn-custom-run { background: linear-gradient(135deg, #0d6efd 0%, #0a58ca 100%); color: white; font-weight: bold; border: none; box-shadow: 0 4px 6px rgba(0,0,0,0.2); transition: all 0.3s ease; }
+        .btn-custom-run:hover { background: linear-gradient(135deg, #0a58ca 0%, #084298 100%); transform: translateY(-2px); color: white; }
+        .btn-primary-soft { background-color: #e7f1ff; color: #0d6efd; border: 1px solid #0d6efd; font-weight: 600; }
+        .btn-primary-soft:hover { background-color: #0d6efd; color: white; }
+        .history-row { cursor: pointer; }
+        .history-row:hover { background-color: #e7f1ff !important; }
+        .hexdump { background: #1e1e2e; color: #cdd6f4; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 0.72rem; line-height: 1.45; padding: 12px; border-radius: 6px; max-height: 320px; overflow: auto; white-space: pre; }
+        .cipher-stage { background: repeating-conic-gradient(#f1f3f5 0% 25%, #ffffff 0% 50%) 50% / 16px 16px; border: 1px solid #dee2e6; border-radius: 6px; padding: 8px; min-height: 180px; display: flex; align-items: center; justify-content: center; }
+        .matrix-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.65); z-index: 1050; display: flex; align-items: center; justify-content: center; padding: 1rem; }
+        .matrix-dialog { background: #fff; border-radius: 10px; max-width: 96vw; width: 1100px; max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,0.35); }
+        .matrix-dialog-header { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; border-bottom: 2px solid #0d6efd; }
+        .matrix-dialog-body { padding: 1rem; overflow: auto; flex: 1; }
+        .matrix-dialog-body .log-container { max-height: 65vh; }
+        .btn-xs { padding: 0.1rem 0.35rem; font-size: 0.65rem; line-height: 1.4; border-radius: 0.25rem; }
+        .cipher-stage img { max-width: 100%; max-height: 320px; image-rendering: pixelated; border: 1px solid #ced4da; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #0d6efd; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #0a58ca; }
+    </style>
+</head>
+<body>
+    <div class="container py-4">
+        <div class="text-center mb-4">
+            <h3 class="text-primary fw-bold"><i class="fas fa-shield-alt section-icon"></i> Optimasi Kunci Kriptografi AES Menggunakan Algoritma Genetika</h3>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header"><i class="fas fa-sliders-h section-icon"></i> 1. Konfigurasi & Upload</div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-5">
+                        <div class="p-3 rounded h-100 text-white" style="background: linear-gradient(to bottom right, #0d6efd, #0043a8);">
+                            <h6 class="fw-bold border-bottom pb-2 mb-3"><i class="fas fa-file-pdf"></i> INPUT FILE</h6>
+                            <label class="form-label text-white-50 small">Metode Optimasi</label>
+                            <select id="optMethod" class="form-select form-select-sm mb-2">
+                                <option value="ga" selected>GA + AES</option>
+                                <option value="aes_only">AES</option>
+                            </select>
+                            <label class="form-label text-white-50 small">Jenis File</label>
+                            <select id="fileType" class="form-select form-select-sm mb-2" onchange="document.getElementById('pdfFile').accept = this.value === 'pdf' ? '.pdf' : 'image/*'">
+                                <option value="pdf" selected>PDF</option>
+                                <option value="gambar">Gambar</option>
+                            </select>
+                            <label class="form-label text-white-50 small">Panjang Kunci</label>
+                            <select id="keyLength" class="form-select form-select-sm mb-3" disabled><option value="16" selected>16 Karakter</option></select>
+                            <div class="input-group mb-3"><input type="file" class="form-control form-control-sm" id="pdfFile" accept=".pdf"></div>
+                            <button id="btnAnalyze" class="btn btn-light w-100 fw-bold text-primary btn-sm" onclick="uploadAndAnalyze()"><i class="fas fa-upload"></i> Analisis Input</button>
+                            <div class="border-top border-white border-opacity-25 pt-2 mt-2">
+                                <label class="form-label text-white-50 small fw-bold"><i class="fas fa-folder-open"></i> BATCH (Satu Folder)</label>
+                                <input type="file" id="batchDir" webkitdirectory multiple style="display:none;">
+                                <button class="btn btn-warning w-100 fw-bold text-dark btn-sm mb-1" onclick="document.getElementById('batchDir').click()"><i class="fas fa-folder-open"></i> Pilih Folder Batch</button>
+                                <div class="small text-white-50 mb-2" id="batchCount">Belum ada folder dipilih.</div>
+                                <button class="btn btn-success w-100 fw-bold btn-sm" onclick="runBatchFolder()"><i class="fas fa-play me-1"></i> JALANKAN BATCH</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-7">
+                        <div class="card h-100 border-0 bg-light">
+                            <div class="card-body d-flex flex-column">
+                                <h6 class="text-primary fw-bold mb-3"><i class="fas fa-info-circle"></i> METADATA & TARGET</h6>
+                                <label class="form-label small fw-bold text-secondary">Target Kunci:</label>
+                                <input type="text" class="form-control mb-3 text-primary fw-bold bg-white" id="targetKey" readonly placeholder="Menunggu analisis...">
+                                <label class="form-label small fw-bold text-secondary">Hasil Preprocessing EHR:</label>
+                                <textarea class="form-control font-monospace bg-white" id="plainPreview" readonly style="font-size: 0.75rem; color: #555; resize: none; flex: 1; min-height: 100px; margin-bottom: 0.75rem;"></textarea>
+                                <label class="form-label small fw-bold text-secondary">Hex Representation (UTF-8):</label>
+                                <div class="border rounded p-2" style="background-color: #f8f9fa; flex: 1; min-height: 100px; max-height: 200px; overflow-y: auto;">
+                                    <div id="hexPreview" class="font-monospace" style="font-size: 0.7rem; color: #0d6efd; word-break: break-all; white-space: pre-wrap;">&mdash;</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header"><i class="fas fa-cogs section-icon"></i> 2. Parameter Algoritma</div>
+            <div class="card-body">
+                <div class="row g-3" id="gaParamsContainer">
+                    <div class="col-md-4"><label class="form-label text-primary fw-bold small">Max Generasi</label><input type="number" id="maxGen" class="form-control border-primary" value="200"></div>
+                    <div class="col-md-4"><label class="form-label text-primary fw-bold small">Mutation Rate (%)</label><input type="number" id="mutRate" class="form-control border-primary" value="5"></div>
+                    <div class="col-md-4"><label class="form-label text-primary fw-bold small">Crossover Rate (%)</label><input type="number" id="crossRate" class="form-control border-primary" value="80"></div>
+                </div>
+                <div class="mt-4"><button class="btn btn-custom-run w-100 py-2" onclick="runOptimization()"><i class="fas fa-play-circle me-2"></i> JALANKAN OPTIMASI</button></div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header"><i class="fas fa-chart-line section-icon"></i> 3. Hasil & Evaluasi Kinerja</div>
+            <div class="card-body">
+                <div id="processStatus" class="alert alert-primary d-flex align-items-center gap-2 py-2 mb-3" style="display:none;" role="status" aria-live="polite">
+                    <i class="fas fa-hourglass-half fa-spin"></i>
+                    <span id="processStatusText">Memproses...</span>
+                    <span class="badge bg-primary ms-auto" id="processElapsed"></span>
+                </div>
+                <div class="mb-4">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="text-primary fw-bold mb-0">Log Proses</h6><span class="badge bg-primary"><i class="fas fa-arrows-alt-h"></i> Scrollable</span>
+                    </div>
+                    <div id="logArea" class="log-container rounded"><div class="text-muted text-center mt-5"><i class="fas fa-hourglass-start fa-2x mb-3 text-primary-50"></i><br>Menunggu...</div></div>
+                </div>
+
+                <div class="mb-4" id="batchSection" style="display:none;">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="text-primary fw-bold mb-0"><i class="fas fa-layer-group"></i> Hasil BATCH</h6>
+                        <span class="badge bg-success" id="batchProgress">Memproses...</span>
+                    </div>
+                    <div class="table-responsive border rounded">
+                        <table class="table table-bordered table-striped mb-0 text-center table-hover" style="font-size: 0.7rem;">
+                            <thead class="table-success text-dark" style="position: sticky; top: 0; z-index: 1;">
+                                <tr>
+                                    <th>File</th><th>Metode</th><th>Fitness</th><th>Fitness%</th>
+                                    <th>NPCR</th><th>UACI</th><th>Avalanche</th><th>Entropi</th>
+                                    <th>Waktu (Enc/Dec)</th><th>Matrix</th><th>Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="batchTbody"></tbody>
+                            <tfoot id="batchTfoot" style="display:none;"></tfoot>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="card h-100 border-primary">
+                            <div class="card-header py-2 text-center"><i class="fas fa-chart-line"></i> HASIL & METRIK</div>
+                            <div class="card-body p-2" id="metricsArea"><span class="text-muted fst-italic d-block text-center mt-3">Hasil analisis akan muncul di sini.</span></div>
+                            <div id="chartArea" class="px-2 pb-2">
+                                <div id="fitnessHistogramSection" class="mb-2" style="display:none;">
+                                    <div class="card border-primary">
+                                        <div class="card-header py-1 text-center small fw-bold"><i class="fas fa-chart-bar"></i> Distribusi Fitness Populasi</div>
+                                        <div class="card-body p-2">
+                                            <canvas id="fitnessHistogramChart" height="180"></canvas>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div id="pixelHistogramSection" class="mb-2" style="display:none;">
+                                    <div class="card border-primary">
+                                        <div class="card-header py-1 text-center small fw-bold"><i class="fas fa-wave-square"></i> Histogram Pixel (0-255)</div>
+                                        <div class="card-body p-2">
+                                            <div style="height:220px;">
+                                                <canvas id="pixelHistogramChart"></canvas>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="card h-100 border-primary">
+                            <div class="card-header py-2 text-center"><i class="fas fa-unlock"></i> UJI DEKRIPSI</div>
+                            <div class="card-body">
+                                <label class="form-label small fw-bold text-primary">Upload File Terenkripsi</label>
+                                <input type="file" id="encFile" class="form-control mb-2">
+                                <label class="form-label small fw-bold text-primary">Masukkan Kunci Final</label>
+                                <input type="text" id="decKey" class="form-control mb-3" placeholder="Kunci dekripsi...">
+                                <button class="btn btn-primary-soft w-100" id="btnDecrypt" onclick="runDecryption()"><i class="fas fa-lock-open"></i> Proses Dekripsi Manual</button>
+                                <div id="decResult" class="mt-3 text-center small fw-bold"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-4" id="cipherPreviewSection" style="display:none;">
+                    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                        <h6 class="text-primary fw-bold mb-0"><i class="fas fa-file-circle-info"></i> HASIL ENKRIPSI (CIPHERTEXT)</h6>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="badge text-bg-dark font-monospace" id="cipherFileName">-</span>
+                            <a href="#" id="cipherDownload" class="btn btn-sm btn-outline-success"><i class="fas fa-download"></i> Unduh</a>
+                        </div>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-lg-6" id="cipherPlainPane" style="display:none;">
+                            <div class="card h-100 border-secondary">
+                                <div class="card-header py-1 text-center small fw-bold text-uppercase" style="background-color: #e9ecef !important; color: #495057 !important; border-bottom: 1px solid #ced4da;">Plaintext (Asli)</div>
+                                <div class="card-body p-2"><div class="cipher-stage"><img id="cipherPlainImg" alt="Plaintext"></div></div>
+                            </div>
+                        </div>
+                        <div class="col-lg-6" id="cipherImagePane" style="display:none;">
+                            <div class="card h-100 border-danger">
+                                <div class="card-header py-1 text-center small fw-bold text-uppercase" style="background-color: #f8d7da !important; color: #842029 !important; border-bottom: 1px solid #dc3545;">Ciphertext (Terenkripsi)</div>
+                                <div class="card-body p-2"><div class="cipher-stage"><img id="cipherImg" alt="Ciphertext"></div></div>
+                            </div>
+                        </div>
+                        <div class="col-12" id="cipherHexPane" style="display:none;">
+                            <div class="card h-100 border-dark">
+                                <div class="card-header py-1 text-center small fw-bold text-uppercase" style="background-color: #212529 !important; color: #f8f9fa !important; border-bottom: 1px solid #0a0a0a;">Cuplikan Ciphertext (Hexdump)</div>
+                                <div class="card-body p-2">
+                                    <div class="d-flex flex-wrap gap-3 mb-2 small text-muted" id="cipherStats"></div>
+                                    <pre class="hexdump mb-0" id="cipherHexdump">-</pre>
+                                    <div class="form-text mt-2 mb-0" id="cipherHexNote"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center py-2">
+                <span><i class="fas fa-history section-icon"></i> Riwayat Enkripsi</span><span class="badge bg-white text-primary rounded-pill">0</span>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive" style="max-height: 450px; overflow-y: auto;">
+                    <table class="table table-bordered table-striped mb-0 text-center table-hover" style="font-size: 0.75rem;">
+                        <thead class="table-primary text-primary" style="position: sticky; top: 0; z-index: 1;">
+                            <tr>
+                                <th style="background-color: #cfe2ff;">No</th>
+                                <th style="background-color: #cfe2ff;">File</th>
+                                <th style="background-color: #cfe2ff;">Metode</th>
+                                <th style="background-color: #cfe2ff;">Fitness</th> <th style="background-color: #cfe2ff;">P-Value</th> <th style="width: 140px; background-color: #cfe2ff;">Kunci</th>
+                                <th style="background-color: #cfe2ff;">Waktu (Enc/Dec)</th>
+                                <th style="background-color: #cfe2ff;">NPCR / UACI</th>
+                                <th style="background-color: #cfe2ff;">Entropi</th>
+                                <th style="background-color: #cfe2ff;">Korelasi Plaintext</th>
+                                <th style="background-color: #cfe2ff;">Korelasi Ciphertext</th>
+                                <th style="background-color: #cfe2ff;">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historyTable"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="card-footer bg-white text-end">
+                <button class="btn btn-sm btn-outline-primary me-1" onclick="downloadExcel()"><i class="fas fa-file-excel"></i> Unduh Excel</button>
+                <button class="btn btn-sm btn-outline-danger" onclick="clearHistory()"><i class="fas fa-trash"></i> Reset</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let serverFilename = "";
+
+        const RESULTS_PLACEHOLDER = '<span class="text-muted fst-italic d-block text-center mt-3">Hasil analisis akan muncul di sini.</span>';
+        let busyTimer = null, busyStart = 0;
+
+        function destroyChart(id) {
+            const c = document.getElementById(id);
+            if (!c || typeof Chart === 'undefined') return;
+            const ch = Chart.getChart(c);
+            if (ch) ch.destroy();
+        }
+
+        function resetResults() {
+            destroyChart('fitnessHistogramChart');
+            destroyChart('pixelHistogramChart');
+            document.getElementById('fitnessHistogramSection').style.display = 'none';
+            document.getElementById('pixelHistogramSection').style.display = 'none';
+            document.getElementById('metricsArea').innerHTML = RESULTS_PLACEHOLDER;
+            document.getElementById('cipherPreviewSection').style.display = 'none';
+            document.getElementById('cipherImg').src = '';
+            document.getElementById('cipherPlainImg').src = '';
+            document.getElementById('cipherHexdump').textContent = '-';
+            document.getElementById('logArea').innerHTML =
+                '<div class="text-muted text-center mt-5"><i class="fas fa-hourglass-start fa-2x mb-3 text-primary-50"></i><br>Menunggu...</div>';
+            document.getElementById('batchSection').style.display = 'none';
+            document.getElementById('batchTbody').innerHTML = '';
+            document.getElementById('batchTfoot').style.display = 'none';
+            _batchResults.length = 0;
+        }
+
+        function setBusy(msg) {
+            const box = document.getElementById('processStatus');
+            box.style.display = '';
+            box.className = 'alert alert-primary d-flex align-items-center gap-2 py-2 mb-3';
+            box.querySelector('i').className = 'fas fa-hourglass-half fa-spin';
+            document.getElementById('processStatusText').textContent = msg;
+            busyStart = Date.now();
+            clearInterval(busyTimer);
+            busyTimer = setInterval(() => {
+                document.getElementById('processElapsed').textContent =
+                    Math.floor((Date.now() - busyStart) / 1000) + 's';
+            }, 250);
+            const b = document.getElementById('btnAnalyze');
+            if (b) b.disabled = true;
+        }
+
+        function clearBusy(kind, msg) {
+            clearInterval(busyTimer); busyTimer = null;
+            const box = document.getElementById('processStatus');
+            document.getElementById('processElapsed').textContent = '';
+            if (kind === 'ok' || kind === 'error') {
+                box.style.display = '';
+                box.className = 'alert ' + (kind === 'ok' ? 'alert-success' : 'alert-danger') +
+                                ' d-flex align-items-center gap-2 py-2 mb-3';
+                box.querySelector('i').className = kind === 'ok' ? 'fas fa-check-circle' : 'fas fa-triangle-exclamation';
+                document.getElementById('processStatusText').textContent = msg;
+            } else {
+                box.style.display = 'none';
+            }
+            const b = document.getElementById('btnAnalyze');
+            if (b) b.disabled = false;
+        }
+
+        async function readJson(res) {
+            const text = await res.text();
+            try { return JSON.parse(text); }
+            catch (e) {
+                const hint = res.status === 504 ? ' (timeout server)' : '';
+                throw new Error('Respons server bukan JSON — HTTP ' + res.status + hint);
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => { loadHistory(); });
+
+        function downloadExcel() { window.location.href = "/download_excel"; }
+
+        async function uploadAndAnalyze() {
+            const fileInput = document.getElementById('pdfFile');
+            const keyLength = document.getElementById('keyLength').value;
+            if (fileInput.files.length === 0) { alert("Pilih file input terlebih dahulu!"); return; }
+
+            resetResults();
+            serverFilename = "";
+            document.getElementById('targetKey').value = "";
+            document.getElementById('plainPreview').value = "";
+            document.getElementById('hexPreview').innerText = "—";
+            setBusy('Menganalisis berkas input...');
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            formData.append('key_length', keyLength);
+
+            try {
+                const res = await fetch('/upload', { method: 'POST', body: formData });
+                const data = await readJson(res);
+                if (data.error) { clearBusy('error', 'Gagal analisis: ' + data.error); return; }
+                serverFilename = data.metadata.filename;
+                document.getElementById('targetKey').value = data.generated_key;
+                document.getElementById('plainPreview').value = data.plaintext_sample;
+                const isImage = data.metadata && data.metadata.type === 'Image Hash';
+                if (data.hex_representation && !isImage) {
+                    const hx = data.hex_representation;
+                    const sample = hx.length > 80 ? hx.slice(0, 80) + "..." : hx;
+                    document.getElementById('hexPreview').innerText = sample + "  (" + hx.length + " char hex total)";
+                } else if (isImage) {
+                    document.getElementById('hexPreview').innerText = "medical image";
+                } else {
+                    document.getElementById('hexPreview').innerText = "—";
+                }
+                clearBusy('ok', 'Analisis input selesai.');
+            } catch (e) { clearBusy('error', 'Gagal analisis: ' + e.message); }
+        }
+
+        async function runOptimization() {
+            const targetKey = document.getElementById('targetKey').value;
+            const method = document.getElementById('optMethod').value; 
+            if (!targetKey || !serverFilename) { alert("Lakukan Analisis Input dulu!"); return; }
+
+            document.getElementById('logArea').innerHTML = `<div class='text-center mt-5 text-primary'><div class='spinner-border' role='status'></div><div class='mt-2 fw-bold'>Memproses...</div></div>`;
+            setBusy('Menjalankan optimasi GA...');
+            
+            const payload = {
+                filename: serverFilename, target_key: targetKey, mode: method, 
+                max_gen: document.getElementById('maxGen').value,
+                mut_rate: document.getElementById('mutRate').value, cross_rate: document.getElementById('crossRate').value
+            };
+
+            try {
+                const res = await fetch('/run_optimization', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+                });
+                const data = await readJson(res);
+                clearBusy('ok', 'Optimasi selesai.');
+                renderResult(data);
+                loadHistory();
+            } catch (e) {
+                clearBusy('error', 'Optimasi gagal: ' + e.message);
+                document.getElementById('logArea').innerHTML = `<div class="alert alert-danger">Error: ${e.message}</div>`;
+            }
+        }
+
+        function fmtP(v) {
+            const n = parseFloat(v);
+            if (!isFinite(n)) return '-';
+            return n < 0.0001 ? n.toExponential(2) : n.toFixed(4);
+        }
+
+        function renderResult(result) {
+            document.getElementById('logArea').innerHTML = result.logs ? result.logs.join("<br>") : '<div class="text-muted text-center mt-4">Tidak ada log tersedia.</div>';
+
+            const m = result.metrics || {};
+            const pVal = m.key_stats && m.key_stats.p_value != null ? fmtP(m.key_stats.p_value) : '-';
+            const fitnessVal = result.best_fitness ? parseFloat(result.best_fitness).toFixed(2) : '-';
+            const maxPossibleFit = 100000;
+
+            const corrFmt = v => (v === null || v === undefined || isNaN(parseFloat(v))) ? 'N/A' : parseFloat(v).toFixed(4);
+            const nFmt = v => (v === null || v === undefined) ? '-' : parseInt(v).toLocaleString('id-ID');
+
+            let extraMetricsHtml = '';
+            if (m.correlation) {
+                const c = m.correlation;
+                if (c.type === 'pixel_adjacent' || c.type === 'byte_adjacent') {
+                    const corrLabel = c.type === 'byte_adjacent' ? 'Korelasi Byte Bertetangga (Hex File)' : 'Korelasi Piksel Bertetangga';
+                    const corrSub = c.type === 'byte_adjacent' ? 'byte[i] vs byte[i+1], exhaustive' : 'horizontal, exhaustive';
+                    const aadV = (c.aad != null && !isNaN(c.aad)) ? c.aad.toFixed(2) : null;
+                    const dstdV = (c.diff_std != null && !isNaN(c.diff_std)) ? c.diff_std.toFixed(2) : null;
+                    extraMetricsHtml += `
+                        <div class="row mb-1 border-bottom pb-1">
+                            <div class="col-6 text-muted small">${corrLabel}<br><span class="text-secondary" style="font-size:0.75em;">${corrSub}</span></div>
+                            <div class="col-6 fw-bold text-dark text-end" style="font-size: 0.8em;">
+                                <span class="text-success">P: ${corrFmt(c.plain)}</span> | <span class="text-danger">C: ${corrFmt(c.cipher)}</span><br>
+                                <span class="text-muted" style="font-size:0.75em;">n = ${nFmt(c.n_plain)} pasangan</span>
+                            </div>
+                        </div>
+                        <div class="row mb-1 border-bottom pb-1" style="background-color: #f8f9fa;">
+                            <div class="col-12 small text-muted py-1">
+                                <strong>Rumus Pearson:</strong>
+                                <div class="d-inline-block align-middle mx-1" style="font-family: 'Courier New', monospace; font-size: 0.75em; line-height: 1.5;">
+                                    <span class="text-success">P</span>: 0x25, 0x50, 0x4D, 0x46, 0x2D… (hex file asli)<br>
+                                    <span class="text-danger">C</span>: 0xA7, 0x3C, 0xF1, 0x08, 0xB4… (hex ciphertext)
+                                </div>
+                                <br>
+                                r = Σ(x<sub>i</sub> − x̄)(y<sub>i</sub> − ȳ) / √[Σ(x<sub>i</sub> − x̄)² · Σ(y<sub>i</sub> − ȳ)²]
+                            </div>
+                        </div>`;
+                    if (aadV !== null) {
+                        extraMetricsHtml += `
+                        <div class="row mb-1 border-bottom pb-1">
+                            <div class="col-6 text-muted small">AAD Byte (Avg Absolute Diff)<br><span class="text-secondary" style="font-size:0.75em;">acak ≈ 85, lemah ≈ 0</span></div>
+                            <div class="col-6 fw-bold text-dark text-end" style="font-size: 0.8em;">${aadV}</div>
+                        </div>`;
+                    }
+                    if (dstdV !== null) {
+                        extraMetricsHtml += `
+                        <div class="row mb-1 border-bottom pb-1">
+                            <div class="col-6 text-muted small">Std Deviasi Selisih Byte<br><span class="text-secondary" style="font-size:0.75em;">acak ≈ 104, deterministik ≈ 0</span></div>
+                            <div class="col-6 fw-bold text-dark text-end" style="font-size: 0.8em;">${dstdV}</div>
+                        </div>`;
+                    }
+                } else if (c.type === 'byte_plain_cipher') {
+                    const aadV = (c.aad != null && !isNaN(c.aad)) ? c.aad.toFixed(2) : 'N/A';
+                    const dstdV = (c.diff_std != null && !isNaN(c.diff_std)) ? c.diff_std.toFixed(2) : 'N/A';
+                    extraMetricsHtml += `
+                        <div class="row mb-1 border-bottom pb-1">
+                            <div class="col-6 text-muted small">Korelasi Byte Plain&ndash;Cipher<br><span class="text-secondary" style="font-size:0.75em;">indeks sama, exhaustive</span></div>
+                            <div class="col-6 fw-bold text-dark text-end" style="font-size: 0.8em;">
+                                r = ${corrFmt(c.plain_cipher)}<br>
+                                <span class="text-muted" style="font-size:0.75em;">n = ${nFmt(c.n)} byte</span>
+                            </div>
+                        </div>
+                        <div class="row mb-1 border-bottom pb-1" style="background-color: #f8f9fa;">
+                            <div class="col-12 small text-muted py-1">
+                                <strong>Rumus:</strong>
+                                <div class="d-inline-block align-middle mx-1" style="font-family: 'Courier New', monospace; font-size: 0.75em; line-height: 1.5;">
+                                    <span class="text-success">P[0]</span> = 0x48, <span class="text-danger">C[0]</span> = 0xA3 &nbsp;
+                                    <span class="text-success">P[1]</span> = 0x65, <span class="text-danger">C[1]</span> = 0x71 …
+                                </div>
+                                <br>
+                                AAD = Σ|P[i] − C[i]| / n &nbsp;|&nbsp;
+                                DiffStd = √(Σ(dᵢ − d̄)² / n), dᵢ = P[i] − C[i]
+                            </div>
+                        </div>
+                        <div class="row mb-1 border-bottom pb-1">
+                            <div class="col-6 text-muted small">AAD Byte (Avg Absolute Diff)<br><span class="text-secondary" style="font-size:0.75em;">acak ≈ 85, lemah ≈ 0</span></div>
+                            <div class="col-6 fw-bold text-dark text-end" style="font-size: 0.8em;">${aadV}</div>
+                        </div>
+                        <div class="row mb-1 border-bottom pb-1">
+                            <div class="col-6 text-muted small">Std Deviasi Selisih Byte<br><span class="text-secondary" style="font-size:0.75em;">acak ≈ 104, deterministik ≈ 0</span></div>
+                            <div class="col-6 fw-bold text-dark text-end" style="font-size: 0.8em;">${dstdV}</div>
+                        </div>`;
+                } else {
+                    extraMetricsHtml += `
+                        <div class="row mb-1 border-bottom pb-1">
+                            <div class="col-6 text-muted small">Korelasi <span class="badge bg-secondary" style="font-size:0.6em;">legacy</span></div>
+                            <div class="col-6 fw-bold text-dark text-end" style="font-size: 0.8em;">
+                                P: ${corrFmt(c.plain)} | C: ${corrFmt(c.cipher)}
+                            </div>
+                        </div>`;
+                }
+                extraMetricsHtml += `
+                    <div class="row mb-1 border-bottom pb-1"><div class="col-6 text-muted small">NPCR</div><div class="col-6 fw-bold text-dark text-end">${m.npcr != null ? m.npcr + '%' : '-'}</div></div>
+                    <div class="row mb-1 border-bottom pb-1"><div class="col-6 text-muted small">UACI</div><div class="col-6 fw-bold text-dark text-end">${m.uaci != null ? m.uaci + '%' : '-'}</div></div>
+                `;
+            }
+
+            const fitnessPercent = Math.min(100, (parseFloat(result.best_fitness || 0) / maxPossibleFit) * 100);
+            const dlBtn = result.enc_filename
+                ? `<a href="/download_result/${result.enc_filename}" class="btn btn-custom-run w-100 btn-sm mt-3"><i class="fas fa-download"></i> Unduh Hasil Enkripsi</a>`
+                : '';
+            const metricsHtml = `
+                <div class="text-start w-100 p-2" style="font-size: 0.85rem;">
+                    <div class="row mb-1 border-bottom pb-1">
+                        <div class="col-6 text-muted small">Fitness</div>
+                        <div class="col-6 fw-bold text-primary text-end">${fitnessVal}</div>
+                    </div>
+                    <div class="row mb-2">
+                        <div class="col-12">
+                            <div class="progress" style="height: 18px;">
+                                <div class="progress-bar progress-bar-striped bg-primary" role="progressbar" style="width: ${fitnessPercent}%;" aria-valuenow="${fitnessPercent}" aria-valuemin="0" aria-valuemax="100">${fitnessVal}</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row mb-1 border-bottom pb-1"><div class="col-6 text-muted small">P-Value</div><div class="col-6 fw-bold text-primary text-end">${pVal}</div></div>
+                    <div class="row mb-1 border-bottom pb-1"><div class="col-6 text-muted small">Fitness Normalisasi</div><div class="col-6 fw-bold text-primary text-end">${result.fitness_percent !== undefined ? parseFloat(result.fitness_percent).toFixed(2) : parseFloat(result.match_percent || 0).toFixed(2)}%</div></div>
+                    <div class="row mb-1 border-bottom pb-1"><div class="col-6 text-muted small">Entropi</div><div class="col-6 fw-bold text-dark text-end">${m.entropy != null ? (typeof m.entropy === 'string' ? m.entropy : parseFloat(m.entropy).toFixed(5)) : '-'}</div></div>
+                    <div class="row mb-1 border-bottom pb-1"><div class="col-6 text-muted small">Avalanche</div><div class="col-6 fw-bold text-primary text-end">${m.avalanche != null ? (typeof m.avalanche === 'string' ? m.avalanche : parseFloat(m.avalanche).toFixed(2) + '%') : '-'}</div></div>
+                    <div class="row mb-1 border-bottom pb-1"><div class="col-6 text-muted small">Waktu Enkripsi</div><div class="col-6 fw-bold text-dark text-end">${m.time_taken_sec != null ? (typeof m.time_taken_sec === 'string' ? m.time_taken_sec : parseFloat(m.time_taken_sec).toFixed(6)) : '-'} s</div></div>
+                    <div class="row mb-1 border-bottom pb-1"><div class="col-6 text-muted small">Waktu Dekripsi</div><div class="col-6 fw-bold text-dark text-end">${m.time_decryption_sec != null ? (typeof m.time_decryption_sec === 'string' ? m.time_decryption_sec : parseFloat(m.time_decryption_sec).toFixed(6)) : '-'} s</div></div>
+                    ${extraMetricsHtml}
+                    ${dlBtn}
+                </div>
+            `;
+            document.getElementById('metricsArea').innerHTML = metricsHtml;
+
+            const fitnessSection = document.getElementById('fitnessHistogramSection');
+            if (result.fitness_distribution && result.fitness_distribution.length > 0) {
+                renderFitnessHistogram(result.fitness_distribution);
+            } else {
+                fitnessSection.style.display = 'none';
+            }
+
+            const pixelSection = document.getElementById('pixelHistogramSection');
+            if (m.pixel_histogram && m.pixel_histogram.plain && m.pixel_histogram.plain.length > 0) {
+                renderPixelHistogram(m.pixel_histogram.plain, m.pixel_histogram.cipher);
+            } else {
+                pixelSection.style.display = 'none';
+            }
+
+            renderCipherPreview(result.preview, result.enc_filename, result.source_filename);
+        }
+
+        function formatBytes(n) {
+            if (!n && n !== 0) return '-';
+            if (n < 1024) return n + ' B';
+            if (n < 1048576) return (n / 1024).toFixed(2) + ' KB';
+            return (n / 1048576).toFixed(2) + ' MB';
+        }
+
+        function renderCipherPreview(preview, encFilename, sourceFilename) {
+            const section = document.getElementById('cipherPreviewSection');
+            const plainPane = document.getElementById('cipherPlainPane');
+            const imagePane = document.getElementById('cipherImagePane');
+            const hexPane = document.getElementById('cipherHexPane');
+
+            if (!encFilename) {
+                section.style.display = 'none';
+                return;
+            }
+            section.style.display = 'block';
+            document.getElementById('cipherFileName').textContent = encFilename;
+            document.getElementById('cipherDownload').href = '/download_result/' + encFilename;
+
+            const cacheBust = '?t=' + Date.now();
+            const isImage = preview ? preview.is_image : /\.(png|jpg|jpeg|bmp|webp|tiff)$/i.test(encFilename);
+            const src = '/preview_result/' + encFilename;
+
+            if (isImage) {
+                plainPane.className = sourceFilename ? 'col-lg-6' : 'col-12';
+                plainPane.style.display = sourceFilename ? '' : 'none';
+                imagePane.className = sourceFilename ? 'col-lg-6' : 'col-12';
+                imagePane.style.display = '';
+                hexPane.style.display = 'none';
+                document.getElementById('cipherImg').src = src + cacheBust;
+                if (sourceFilename) {
+                    document.getElementById('cipherPlainImg').src = '/preview_source/' + sourceFilename + cacheBust;
+                }
+            } else {
+                plainPane.style.display = 'none';
+                imagePane.style.display = 'none';
+                hexPane.style.display = '';
+                const total = preview ? preview.total_bytes : null;
+                const blocks = preview ? preview.total_blocks : null;
+                const shown = preview ? preview.shown_bytes : null;
+                const stats = [];
+                if (total !== null) stats.push('Ukuran: <strong>' + formatBytes(total) + '</strong> (' + total.toLocaleString('id-ID') + ' byte)');
+                if (blocks !== null) stats.push('Blok AES-128: <strong>' + blocks.toLocaleString('id-ID') + '</strong>');
+                if (shown !== null) stats.push('Ditampilkan: <strong>' + shown + ' byte</strong>');
+                document.getElementById('cipherStats').innerHTML = stats.join('');
+                document.getElementById('cipherHexdump').textContent = (preview && preview.hexdump) ? preview.hexdump : 'Pratinjau tidak tersedia.';
+                document.getElementById('cipherHexNote').textContent = preview && preview.truncated
+                    ? 'Bagian awal 256 byte. Unduh berkas untuk melihat ciphertext lengkap.'
+                    : 'Seluruh byte ciphertext ditampilkan.';
+            }
+        }
+
+        const BATCH_EXTS = ['pdf','png','jpg','jpeg','bmp','webp','tiff'];
+
+        function updateBatchCount() {
+            const dir = document.getElementById('batchDir');
+            const n = dir.files ? dir.files.length : 0;
+            document.getElementById('batchCount').textContent = n > 0 ? `${n} file ditemukan di folder.` : "Belum ada folder dipilih.";
+        }
+        document.getElementById('batchDir').addEventListener('change', updateBatchCount);
+
+        function batchExtensionOk(name) {
+            const ext = name.split('.').pop().toLowerCase();
+            return BATCH_EXTS.includes(ext);
+        }
+
+        async function runBatchFolder() {
+            const dir = document.getElementById('batchDir');
+            if (!dir.files || dir.files.length === 0) { alert("Pilih folder terlebih dahulu!"); return; }
+
+            const mode = document.getElementById('optMethod').value;
+            let files = Array.from(dir.files).filter(f => batchExtensionOk(f.name));
+            files.sort((a, b) => a.webkitRelativePath.localeCompare(b.webkitRelativePath));
+            if (files.length === 0) { alert("Tidak ada file PDF/Gambar yang didukung di folder."); return; }
+
+            const section = document.getElementById('batchSection');
+            const tbody = document.getElementById('batchTbody');
+            const tfoot = document.getElementById('batchTfoot');
+            const progress = document.getElementById('batchProgress');
+            section.style.display = 'block';
+            tbody.innerHTML = "";
+            tfoot.style.display = 'none';
+
+            const totals = { fitness: 0, akurasi: 0, npcr: 0, uaci: 0, avalanche: 0, entropy: 0, enc: 0, dec: 0, ok: 0 };
+            const keyLength = document.getElementById('keyLength').value;
+            const params = {
+                max_gen: document.getElementById('maxGen').value,
+                mut_rate: document.getElementById('mutRate').value,
+                cross_rate: document.getElementById('crossRate').value
+            };
+
+            const sleep = ms => new Promise(r => setTimeout(r, ms));
+            const withRetry = async (fn, retries = 2, delayMs = 1500) => {
+                let lastErr;
+                for (let a = 0; a <= retries; a++) {
+                    try { return await fn(); }
+                    catch (e) {
+                        lastErr = e;
+                        // kegagalan di sisi server (field .error) = hasil nyata, jangan diulang;
+                        // hanya kegagalan jaringan/timeout yang dicoba ulang
+                        if (e.serverError) throw e;
+                        if (a < retries) await sleep(delayMs * (a + 1));
+                    }
+                }
+                throw lastErr;
+            };
+            const doFile = async f => {
+                const fd = new FormData();
+                fd.append('file', f);
+                fd.append('key_length', keyLength);
+                let up;
+                try {
+                    up = await (await fetch('/upload', { method: 'POST', body: fd })).json();
+                } catch (e) { const serverErr = new Error('jaringan: ' + e.message); serverErr.serverError = true; throw serverErr; }
+                if (up.error) { const serverErr = new Error(up.error); serverErr.serverError = true; throw serverErr; }
+
+                const payload = { filename: up.metadata.filename, target_key: up.generated_key, mode: mode, ...params };
+                let res;
+                try {
+                    res = await (await fetch('/run_optimization', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+                    })).json();
+                } catch (e) { const serverErr = new Error('jaringan: ' + e.message); serverErr.serverError = true; throw serverErr; }
+                if (res.error) { const serverErr = new Error(res.error); serverErr.serverError = true; throw serverErr; }
+
+                return { up, res };
+            };
+
+            for (let i = 0; i < files.length; i++) {
+                const f = files[i];
+                progress.textContent = `Memproses ${i+1}/${files.length}`;
+                try {
+                    const { res } = await withRetry(() => doFile(f));
+                    appendBatchRow(tbody, f.webkitRelativePath, mode, res, res.metrics || {}, totals);
+                } catch (e) {
+                    const esc = String(f.webkitRelativePath).replace(/"/g, '&quot;');
+                    const detail = e.serverError ? ' (hasil server, tidak diulang)' : '';
+                    tbody.innerHTML += `<tr><td class="text-start" title="${esc}">${esc}</td><td colspan="11" class="text-danger text-start">Gagal: ${e.message}${detail}</td></tr>`;
+                }
+            }
+
+            progress.textContent = `Selesai. ${files.length} file diproses.`;
+
+            if (totals.ok > 0 && files.length > 1) {
+                tfoot.style.display = '';
+                const a = v => (v / totals.ok).toFixed(2);
+                tfoot.innerHTML = `<tr class="fw-bold bg-success text-dark"><td colspan="3" class="text-start">RATA-RATA (${totals.ok} file)</td>
+                    <td>${a(totals.fitness)}</td><td>${a(totals.akurasi)}%</td><td>${a(totals.npcr)}%</td><td>${a(totals.uaci)}%</td>
+                    <td>${a(totals.avalanche)}%</td><td>${a(totals.entropy)}</td><td>${a(totals.enc)}s / ${a(totals.dec)}s</td><td></td><td></td></tr>`;
+            }
+        }
+
+        const _batchResults = [];
+
+        function appendBatchRow(tbody, relPath, mode, res, m, totals) {
+            const fit = res.best_fitness ? parseFloat(res.best_fitness) : 0;
+            const akr = res.fitness_percent !== undefined ? parseFloat(res.fitness_percent) : (res.match_percent ? parseFloat(res.match_percent) : 0);
+            const npcr = parseFloat(m.npcr) || 0;
+            const uaci = parseFloat(m.uaci) || 0;
+            const ava = parseFloat(String(m.avalanche || '0').replace('%', '')) || 0;
+            const ent = parseFloat(m.entropy) || 0;
+            const enc = parseFloat(m.time_taken_sec) || 0;
+            const dec = parseFloat(m.time_decryption_sec) || 0;
+
+            totals.fitness += fit; totals.akurasi += akr; totals.npcr += npcr; totals.uaci += uaci;
+            totals.avalanche += ava; totals.entropy += ent; totals.enc += enc; totals.dec += dec; totals.ok += 1;
+
+            const idx = _batchResults.length;
+            _batchResults.push(res);
+            const esc = String(relPath).replace(/"/g, '&quot;');
+            const dl = res.enc_filename ? `<a href="/download_result/${res.enc_filename}" class="btn btn-xs btn-outline-success" title="Download"><i class="fas fa-download"></i></a>` : '-';
+            const matrixBtn = `<button class="btn btn-xs btn-outline-primary" title="Lihat Matrix Populasi GA" onclick="showBatchMatrix(${idx}, '${esc.replace(/'/g, "\\'")}')"><i class="fas fa-table"></i></button>`;
+            tbody.innerHTML += `<tr>
+                <td class="text-start text-truncate" style="max-width:130px;" title="${esc}">${esc}</td>
+                <td><span class="badge bg-primary">${mode}</span></td>
+                <td>${fit.toFixed(0)}</td><td>${akr.toFixed(1)}%</td>
+                <td>${npcr > 0 ? npcr.toFixed(1) + '%' : '-'}</td><td>${uaci > 0 ? uaci.toFixed(1) + '%' : '-'}</td>
+                <td>${ava.toFixed(1)}%</td><td>${ent.toFixed(3)}</td>
+                <td><span class="text-danger">${enc.toFixed(3)}s</span> / <span class="text-success">${dec.toFixed(3)}s</span></td>
+                <td>${matrixBtn}</td>
+                <td>${dl}</td>
+            </tr>`;
+        }
+
+        function showBatchMatrix(idx, filename) {
+            const res = _batchResults[idx];
+            const overlay = document.getElementById('batchMatrixOverlay');
+            const title = document.getElementById('batchMatrixTitle');
+            const body = document.getElementById('batchMatrixBody');
+            if (!res) { body.innerHTML = '<div class="text-danger">Data tidak ditemukan.</div>'; }
+            else {
+                const logs = res.logs || [];
+                body.innerHTML = logs.length ? logs.join('<br>') : '<div class="text-muted fst-italic">Tidak ada matrix / log untuk file ini.</div>';
+            }
+            title.textContent = filename ? ('Matrix Populasi — ' + filename) : 'Matrix Populasi';
+            overlay.classList.remove('d-none');
+        }
+        function closeBatchMatrix() {
+            document.getElementById('batchMatrixOverlay').classList.add('d-none');
+        }
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && !document.getElementById('batchMatrixOverlay').classList.contains('d-none')) closeBatchMatrix();
+        });
+
+        async function loadHistory() {
+            try {
+                const res = await fetch('/get_history');
+                const data = await res.json();
+                const tbody = document.getElementById('historyTable');
+                tbody.innerHTML = "";
+                if(data.length === 0) {
+                    tbody.innerHTML = "<tr><td colspan='11' class='text-muted py-3'>Belum ada riwayat.</td></tr>";
+                    document.querySelector('.badge.rounded-pill').textContent = "0";
+                    return;
+                }
+                document.querySelector('.badge.rounded-pill').textContent = data.length;
+
+                data.forEach((row, index) => {
+                    const safeKeyDisplay = row.final_key.replace(/"/g, '&quot;');
+const safeFilename = String(row.filename || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+                    const numOrNull = v => (v !== null && v !== undefined && v !== '' && !isNaN(parseFloat(v))) ? parseFloat(v) : null;
+                    let corrPlainDisplay = '-', corrCipherDisplay = '-';
+                    if (row.corr_type === 'pixel_adjacent' || row.corr_type === 'byte_adjacent') {
+                        const p = numOrNull(row.corr_plain), c = numOrNull(row.corr_cipher);
+                        corrPlainDisplay = p !== null ? p.toFixed(4) : 'N/A';
+                        corrCipherDisplay = c !== null ? c.toFixed(4) : 'N/A';
+                    } else if (row.corr_type === 'byte_plain_cipher') {
+                        const r = numOrNull(row.corr_plain_cipher);
+                        const aad = numOrNull(row.corr_byte_aad);
+                        const dstd = numOrNull(row.corr_byte_diff_std);
+                        corrPlainDisplay = `r=${r !== null ? r.toFixed(4) : 'N/A'}`;
+                        let extra = '';
+                        if (aad !== null) extra += `AAD=${aad.toFixed(1)}`;
+                        if (dstd !== null) extra += (extra ? ' ' : '') + `σΔ=${dstd.toFixed(1)}`;
+                        corrCipherDisplay = extra || '-';
+                    } else {
+                        const c = numOrNull(row.corr_cipher);
+                        if (c !== null) {
+                            corrCipherDisplay = c.toFixed(4) + `<span class="badge bg-secondary" style="font-size:0.6em;">legacy</span>`;
+                        }
+                    }
+                    const corrNDisplay = row.corr_n ? `<span class="text-muted" style="font-size:0.7em;">n=${row.corr_n}</span>` : '';
+                    const diffDisplay = (row.npcr && row.npcr > 0) ? `<span class="text-primary">${row.npcr}%</span><br><span class="text-secondary">${row.uaci}%</span>` : '-';
+
+                    const html = `
+                        <tr class="history-row" onclick="loadHistoryDetail(${row.id})">
+                            <td>${index + 1}</td>
+                            <td class="text-start text-truncate" style="max-width: 100px;" title="${safeFilename}">${safeFilename}</td>
+                            <td><span class="badge bg-primary">${row.method}</span></td>
+                            <td>${parseFloat(row.fitness).toFixed(0)}</td> <td>${fmtP(row.p_value)}</td> <td>
+                                <div class="input-group input-group-sm flex-nowrap" style="max-width: 120px; margin: 0 auto;">
+                                    <input type="text" id="key-${row.id}" class="form-control form-control-xs font-monospace text-muted bg-white" value="${safeKeyDisplay}" readonly style="font-size: 0.65rem; padding: 2px 4px; height: 22px;">
+                                    <button class="btn btn-outline-primary" type="button" onclick="event.stopPropagation(); copyFromInput('key-${row.id}')" style="height: 22px; padding: 0 4px;" title="Salin"><i class="fas fa-copy" style="font-size: 0.6rem;"></i></button>
+                                </div>
+                            </td>
+                            <td><span class="text-danger" title="Waktu Enkripsi">${parseFloat(row.time_taken).toFixed(3)}s</span><br><span class="text-success" title="Waktu Dekripsi">${parseFloat(row.time_decryption || 0).toFixed(3)}s</span></td>
+                            <td style="font-size: 0.7rem; line-height: 1.1;">${diffDisplay}</td>
+                            <td>${parseFloat(row.entropy).toFixed(3)}</td>
+                            <td class="text-success" style="font-size:0.7rem;">${corrPlainDisplay}${corrNDisplay}</td>
+                            <td class="text-danger" style="font-size:0.7rem;">${corrCipherDisplay}</td>
+                            <td>
+                                <div class="btn-group" role="group">
+                                    ${row.method && row.method.includes('GA') ? `<a href="/download_ga_excel/${row.id}" class="btn btn-xs btn-outline-success" title="Export GA Steps (Excel)" onclick="event.stopPropagation();"><i class="fas fa-file-excel"></i></a>` : ''}
+                                    <a href="/download_result/${row.enc_filename}" class="btn btn-xs btn-outline-primary" title="Download" onclick="event.stopPropagation();"><i class="fas fa-download"></i></a>
+                                    <button class="btn btn-xs btn-outline-danger" onclick="event.stopPropagation(); deleteHistoryItem(${row.id})" title="Hapus"><i class="fas fa-trash-alt"></i></button>
+                                </div>
+                            </td>
+                        </tr>
+                    `;                                          
+                    tbody.insertAdjacentHTML('beforeend', html);
+                });
+            } catch(e) {}
+        }
+
+        function normalizeHistoryToResult(row) {
+            const num = v => (v !== null && v !== undefined && v !== '' && !isNaN(parseFloat(v))) ? parseFloat(v) : null;
+            const fmt = (v, d) => num(v) !== null ? num(v).toFixed(d) : null;
+
+            let keyStats = row.key_stats || null;
+            if (!keyStats && num(row.p_value) !== null) {
+                keyStats = { p_value: num(row.p_value) };
+            }
+
+            let correlation = null;
+            if (row.corr_type === 'pixel_adjacent' || row.corr_type === 'byte_adjacent') {
+                correlation = {
+                    type: row.corr_type,
+                    plain: num(row.corr_plain),
+                    cipher: num(row.corr_cipher),
+                    n_plain: num(row.corr_n),
+                    aad: num(row.corr_byte_aad),
+                    diff_std: num(row.corr_byte_diff_std)
+                };
+            } else if (row.corr_type === 'byte_plain_cipher') {
+                correlation = {
+                    type: 'byte_plain_cipher',
+                    plain_cipher: num(row.corr_plain_cipher),
+                    aad: num(row.corr_byte_aad),
+                    diff_std: num(row.corr_byte_diff_std),
+                    n: num(row.corr_n)
+                };
+            } else if (num(row.corr_plain) !== null || num(row.corr_cipher) !== null) {
+                // Data lama (sebelum perbaikan): tampilkan seadanya
+                correlation = {
+                    type: 'legacy',
+                    plain: num(row.corr_plain),
+                    cipher: num(row.corr_cipher)
+                };
+            }
+
+            const metrics = {
+                time_taken_sec: fmt(row.time_taken, 6),
+                time_decryption_sec: fmt(row.time_decryption, 6),
+                entropy: fmt(row.entropy, 5),
+                avalanche: num(row.avalanche) !== null ? num(row.avalanche).toFixed(2) + '%' : null,
+                npcr: num(row.npcr) !== null ? num(row.npcr).toFixed(4) : null,
+                uaci: num(row.uaci) !== null ? num(row.uaci).toFixed(4) : null,
+                key_stats: keyStats,
+                correlation: correlation,
+                pixel_histogram: row.pixel_histogram || null
+            };
+
+            const fit = num(row.fitness) || 0;
+            return {
+                best_fitness: fit,
+                fitness_percent: fit / 1000,
+                match_percent: fit / 1000,
+                final_key: row.final_key,
+                enc_filename: row.enc_filename,
+                source_filename: row.filename,
+                preview: null,
+                metrics: metrics,
+                logs: row.logs || [],
+                simulation_html: row.simulation_html || '',
+                fitness_distribution: row.fitness_distribution || null,
+                fitness_history: row.fitness_history || [],
+                avg_history: row.avg_history || []
+            };
+        }
+
+        async function fetchResultPreview(encFilename) {
+            if (!encFilename) return null;
+            try {
+                const res = await fetch('/result_preview/' + encFilename);
+                if (!res.ok) return null;
+                const data = await res.json();
+                return data.error ? null : data;
+            } catch (e) { return null; }
+        }
+
+        async function loadHistoryDetail(id) {
+            try {
+                const res = await fetch('/get_history_item/' + id);
+                const data = await res.json();
+                if (data.error) { alert(data.error); return; }
+                const result = normalizeHistoryToResult(data);
+                renderResult(result);
+                document.getElementById('logArea').scrollTop = 0;
+
+                const preview = await fetchResultPreview(result.enc_filename);
+                if (preview) {
+                    renderCipherPreview(preview, result.enc_filename, result.source_filename);
+                }
+            } catch(e) { alert("Gagal memuat detail riwayat: " + e); }
+        }
+
+        function renderFitnessHistogram(fitnessData) {
+            const section = document.getElementById('fitnessHistogramSection');
+            section.style.display = 'block';
+            const canvas = document.getElementById('fitnessHistogramChart');
+            const existingChart = Chart.getChart(canvas);
+            if (existingChart) existingChart.destroy();
+
+            const colors = [
+                'rgba(13, 110, 253, 0.7)',
+                'rgba(255, 193, 7, 0.7)',
+                'rgba(25, 135, 84, 0.7)'
+            ];
+            const borderColors = ['#0d6efd', '#ffc107', '#198754'];
+            const labels = ['Generasi Awal', 'Generasi Tengah', 'Generasi Akhir'];
+            const genLabels = fitnessData.map(d => `Gen ke-${d.generation + 1}`);
+
+            let allScores = [];
+            fitnessData.forEach(d => allScores = allScores.concat(d.scores));
+            const minFit = Math.min(...allScores);
+            const maxFit = Math.max(...allScores);
+            const range = maxFit - minFit || 1;
+            const binCount = 15;
+            const binWidth = range / binCount;
+
+            const binLabels = [];
+            for (let i = 0; i < binCount; i++) {
+                const low = minFit + i * binWidth;
+                const high = low + binWidth;
+                binLabels.push(`${Math.round(low)}-${Math.round(high)}`);
+            }
+
+            const datasets = fitnessData.map((d, idx) => {
+                const counts = new Array(binCount).fill(0);
+                d.scores.forEach(s => {
+                    const binIdx = Math.min(Math.floor((s - minFit) / binWidth), binCount - 1);
+                    counts[binIdx]++;
+                });
+                return {
+                    label: labels[idx],
+                    data: counts,
+                    backgroundColor: colors[idx],
+                    borderColor: borderColors[idx],
+                    borderWidth: 1
+                };
+            });
+
+            new Chart(canvas, {
+                type: 'bar',
+                data: { labels: binLabels, datasets: datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        legend: { labels: { font: { size: 10 } } },
+                        tooltip: { callbacks: { title: (items) => `Range Fitness: ${items[0].label}` } }
+                    },
+                    scales: {
+                        x: { title: { display: true, text: 'Range Fitness', font: { size: 10 } }, ticks: { font: { size: 8 }, maxRotation: 45 } },
+                        y: { title: { display: true, text: 'Jumlah Individu', font: { size: 10 } }, beginAtZero: true, ticks: { font: { size: 9 }, stepSize: 1 } }
+                    }
+                }
+            });
+        }
+
+        function renderPixelHistogram(plainHist, cipherHist) {
+            const section = document.getElementById('pixelHistogramSection');
+            section.style.display = 'block';
+            const canvas = document.getElementById('pixelHistogramChart');
+            const existingChart = Chart.getChart(canvas);
+            if (existingChart) existingChart.destroy();
+
+            const labels = Array.from({length: 256}, (_, i) => i);
+
+            new Chart(canvas, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: 'Plaintext',
+                            data: plainHist,
+                            borderColor: '#0d6efd',
+                            backgroundColor: 'rgba(13, 110, 253, 0.08)',
+                            fill: true,
+                            pointRadius: 0,
+                            borderWidth: 1.5
+                        },
+                        {
+                            label: 'Ciphertext',
+                            data: cipherHist,
+                            borderColor: '#dc3545',
+                            backgroundColor: 'rgba(220, 53, 69, 0.08)',
+                            fill: true,
+                            pointRadius: 0,
+                            borderWidth: 1.5
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { labels: { font: { size: 10 } } },
+                        tooltip: {
+                            enabled: true,
+                            callbacks: {
+                                label: function(ctx) {
+                                    return ctx.dataset.label + ': ' + ctx.parsed.y;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: { display: true, text: 'Nilai Pixel (0-255)', font: { size: 10 } },
+                            ticks: { font: { size: 8 }, maxTicksLimit: 10, autoSkip: true }
+                        },
+                        y: {
+                            title: { display: true, text: 'Frekuensi', font: { size: 10 } },
+                            beginAtZero: true,
+                            ticks: { font: { size: 8 }, maxTicksLimit: 8 }
+                        }
+                    },
+                    elements: { line: { tension: 0 } }
+                }
+            });
+        }
+
+        function copyFromInput(elementId) {
+            const copyText = document.getElementById(elementId);
+            copyText.select();
+            document.execCommand("copy");
+            const btn = copyText.nextElementSibling;
+            const originalHtml = btn.innerHTML;
+            btn.innerHTML = '<i class="fas fa-check" style="font-size: 0.6rem;"></i>';
+            setTimeout(() => { btn.innerHTML = originalHtml; }, 1000);
+        }
+
+        async function deleteHistoryItem(id) {
+            if(!confirm("Hapus data ini dari riwayat?")) return;
+            try { await fetch(`/delete_history_item/${id}`, { method: 'POST' }); loadHistory(); } catch(e) {}
+        }
+
+        async function clearHistory() {
+            if(!confirm("Yakin hapus semua riwayat?")) return;
+            await fetch('/clear_history', {method: 'POST'}); loadHistory();
+        }
+
+        async function runDecryption() {
+            const fileInput = document.getElementById('encFile');
+            const key = document.getElementById('decKey').value;
+            const resDiv = document.getElementById('decResult');
+            const btn = document.getElementById('btnDecrypt');
+            
+            if (fileInput.files.length === 0 || !key) { alert("Lengkapi file dan kunci!"); return; }
+
+            const originalBtnHtml = btn.innerHTML;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Memproses...';
+            btn.disabled = true;
+
+            const formData = new FormData();
+            formData.append('file_enc', fileInput.files[0]);
+            formData.append('key_input', key);
+
+            try {
+                const res = await fetch('/decrypt_manual', { method: 'POST', body: formData });
+                const data = await res.json();
+                
+                if(data.success) {
+                    resDiv.innerHTML = `<div class="alert alert-success py-2 mb-2"><i class="fas fa-check-circle"></i> Berhasil! (${data.time_taken}s)</div><a href="/download_result/${data.dec_filename}" class="btn btn-sm btn-success w-100 fw-bold"><i class="fas fa-download"></i> Unduh File</a>`;
+                    window.location.href = `/download_result/${data.dec_filename}`;
+                } else {
+                    resDiv.innerHTML = `<div class="alert alert-danger py-2"><i class="fas fa-times-circle"></i> Gagal Dekripsi:<br><small>${data.error}</small></div>`;
+                }
+            } catch (e) { resDiv.innerHTML = `<span class="text-danger">Error: ${e}</span>`; } 
+            finally { btn.innerHTML = originalBtnHtml; btn.disabled = false; }
+        }
+    </script>
+
+    <!-- Modal Matrix Populasi (per baris batch) -->
+    <div id="batchMatrixOverlay" class="matrix-overlay d-none" onclick="if(event.target === this) closeBatchMatrix()">
+        <div class="matrix-dialog" role="dialog" aria-modal="true">
+            <div class="matrix-dialog-header">
+                <h5 class="fw-bold text-primary m-0"><i class="fas fa-table me-2"></i><span id="batchMatrixTitle">Matrix Populasi</span></h5>
+                <button class="btn btn-sm btn-outline-secondary" onclick="closeBatchMatrix()" aria-label="Tutup"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="matrix-dialog-body">
+                <div id="batchMatrixBody" class="log-container rounded"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

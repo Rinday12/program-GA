@@ -1,0 +1,26 @@
+FROM python:3.12-slim
+
+# ocrmypdf butuh binary sistem: ghostscript, poppler-utils, unpaper, qpdf
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ghostscript \
+        poppler-utils \
+        unpaper \
+        qpdf \
+        tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY src/ src/
+
+# Folder runtime yang perlu ditulis saat aplikasi berjalan
+RUN mkdir -p /app/src/uploads /app/src/results \
+    && chmod -R 777 /app/src/uploads /app/src/results
+
+EXPOSE 8000
+
+# JANGAN pakai gunicorn langsung ke 127.0.0.1 di container; bind 0.0.0.0
+CMD gunicorn -w 2 -b 0.0.0.0:8000 --chdir src "app_main:app"
