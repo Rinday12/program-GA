@@ -22,5 +22,5 @@ RUN mkdir -p /app/src/uploads /app/src/results \
 
 EXPOSE 8000
 
-# JANGAN pakai gunicorn langsung ke 127.0.0.1 di container; bind 0.0.0.0
-CMD gunicorn -w 2 -b 0.0.0.0:8000 --chdir src "app_main:app"
+# Read PORT at runtime (Render sets this); fall back to 8000 for local dev
+CMD ["sh", "-c", "gunicorn -w 2 -b 0.0.0.0:${PORT:-8000} --chdir src app_main:app"]
