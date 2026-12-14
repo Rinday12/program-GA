@@ -21,4 +21,4 @@ RUN mkdir -p /app/src/uploads /app/src/results \
     && chmod -R 777 /app/src/uploads /app/src/results
 
 # Read PORT at runtime (Render sets this); fall back to 8000 for local dev
-CMD ["sh", "-c", "gunicorn -w 2 -b 0.0.0.0:${PORT:-8000} src.wsgi:app"]
+CMD ["sh", "-c", "gunicorn -w 1 -b 0.0.0.0:${PORT:-8000} src.wsgi:app"]
