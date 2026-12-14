@@ -23,5 +23,4 @@ RUN mkdir -p /app/src/uploads /app/src/results \
 EXPOSE 8000
 
 # Read PORT at runtime (Render sets this); fall back to 8000 for local dev
-# Use absolute path /app/src to avoid 'can't chdir' issue
-CMD ["sh", "-c", "cd /app/src && gunicorn -w 2 -b 0.0.0.0:${PORT:-8000} app_main:app"]
+CMD ["sh", "-c", "gunicorn -w 2 -b 0.0.0.0:${PORT:-8000} src.wsgi:app"]
