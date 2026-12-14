@@ -119,7 +119,9 @@ def save_to_history(data):
         conn.close()
         return history_id
     except Exception as e:
+        import traceback
         print(f"Error saving to DB: {e}")
+        traceback.print_exc()
         return None
 
 def save_ga_steps(history_id, ga_steps_data):
@@ -1043,7 +1045,13 @@ class GeneticUtils:
                 raw_string = "".join(data.values()) if data else content_text
                 raw_key = _ehr_strip_symbols(raw_string)
                 if not raw_key:
-                    return {'error': 'Tidak ada karakter alfanumerik pada PDF ini (kemungkinan PDF hasil scan)'}
+                    # PDF scan: gunakan SHA256 dari isi file sebagai kunci (sama seperti gambar)
+                    with open(file_path, 'rb') as f:
+                        file_hash = hashlib.sha256(f.read()).hexdigest().upper()
+                    final_key = file_hash[:key_length].ljust(key_length, 'X')
+                    return {'metadata': metadata, 'generated_key': final_key,
+                            'plaintext_sample': '(PDF scan, kunci dari hash file)',
+                            'source': 'pdf_scan_hash'}
 
                 final_key = raw_key[:key_length]
                 teks_full   = _ehr_preprocess(content_text, keep_space=True)
@@ -1730,7 +1738,8 @@ def run_optimization():
 
     history_id = save_to_history({
         'filename': data.get('filename'), 'method': method_name,
-        'key_length': len(target_key), 'final_key': result.get('final_key'),
+        'final_key': result.get('final_key') or target_key,
+        'key_length': len(_prepare_key(result.get('final_key') or target_key)) if result.get('final_key') else len(target_key),
         'fitness': fitness_val, 'time_taken': metrics.get('time_taken_sec'),
         'entropy': metrics.get('entropy'), 'p_value': metrics.get('key_stats', {}).get('p_value', 0),
         'avalanche': avalanche_val, 'npcr': npcr_val, 'uaci': uaci_val,
@@ -2045,10 +2054,10 @@ def download_ga_excel(item_id):
             ws.cell(row=i, column=2, value=val)
         auto_width(ws)
 
-        tmp = tempfile.NamedTemporaryFile(delete=False, suffix='.xlsx')
-        wb.save(tmp.name)
-        tmp.close()
-        return send_file(tmp.name, as_attachment=True,
+        tmp = io.BytesIO()
+        wb.save(tmp)
+        tmp.seek(0)
+        return send_file(tmp, as_attachment=True,
                          download_name=f"GA_Steps_{item_id}.xlsx")
     except Exception as e:
         import traceback; traceback.print_exc()
