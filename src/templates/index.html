@@ -93,7 +93,7 @@
             <div class="card-header"><i class="fas fa-cogs section-icon"></i> 2. Parameter Algoritma</div>
             <div class="card-body">
                 <div class="row g-3" id="gaParamsContainer">
-                    <div class="col-md-4"><label class="form-label text-primary fw-bold small">Max Generasi</label><input type="number" id="maxGen" class="form-control border-primary" value="200"></div>
+                    <div class="col-md-4"><label class="form-label text-primary fw-bold small">Max Generasi</label><input type="number" id="maxGen" class="form-control border-primary" value="100"></div>
                     <div class="col-md-4"><label class="form-label text-primary fw-bold small">Mutation Rate (%)</label><input type="number" id="mutRate" class="form-control border-primary" value="5"></div>
                     <div class="col-md-4"><label class="form-label text-primary fw-bold small">Crossover Rate (%)</label><input type="number" id="crossRate" class="form-control border-primary" value="80"></div>
                 </div>
@@ -314,8 +314,11 @@
             const text = await res.text();
             try { return JSON.parse(text); }
             catch (e) {
-                const hint = res.status === 504 ? ' (timeout server)' : '';
-                throw new Error('Respons server bukan JSON — HTTP ' + res.status + hint);
+                let msg = 'Respons server bukan JSON — HTTP ' + res.status;
+                if (res.status === 504 || res.status === 500) {
+                    msg += ' (kemungkinan timeout server — instance Render sedang dingin atau komputasi melebihi batas waktu. Coba lagi.)';
+                }
+                throw new Error(msg);
             }
         }
 
@@ -362,29 +365,42 @@
 
         async function runOptimization() {
             const targetKey = document.getElementById('targetKey').value;
-            const method = document.getElementById('optMethod').value; 
+            const method = document.getElementById('optMethod').value;
             if (!targetKey || !serverFilename) { alert("Lakukan Analisis Input dulu!"); return; }
 
             document.getElementById('logArea').innerHTML = `<div class='text-center mt-5 text-primary'><div class='spinner-border' role='status'></div><div class='mt-2 fw-bold'>Memproses...</div></div>`;
             setBusy('Menjalankan optimasi GA...');
-            
+
             const payload = {
-                filename: serverFilename, target_key: targetKey, mode: method, 
+                filename: serverFilename, target_key: targetKey, mode: method,
                 max_gen: document.getElementById('maxGen').value,
                 mut_rate: document.getElementById('mutRate').value, cross_rate: document.getElementById('crossRate').value
             };
 
-            try {
-                const res = await fetch('/run_optimization', {
-                    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
-                });
-                const data = await readJson(res);
-                clearBusy('ok', 'Optimasi selesai.');
-                renderResult(data);
-                loadHistory();
-            } catch (e) {
-                clearBusy('error', 'Optimasi gagal: ' + e.message);
-                document.getElementById('logArea').innerHTML = `<div class="alert alert-danger">Error: ${e.message}</div>`;
+            const maxRetries = 2;
+            for (let attempt = 1; attempt <= maxRetries; attempt++) {
+                try {
+                    if (attempt > 1) {
+                        document.getElementById('logArea').innerHTML = `<div class='text-center mt-5 text-warning'><div class='spinner-border' role='status'></div><div class='mt-2 fw-bold'>Timeout — mencoba ulang (${attempt}/${maxRetries})...</div></div>`;
+                        setBusy('Mencoba ulang optimasi (percobaan ' + attempt + ')...');
+                        await new Promise(r => setTimeout(r, 3000));
+                    }
+                    const res = await fetch('/run_optimization', {
+                        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+                    });
+                    const data = await readJson(res);
+                    clearBusy('ok', 'Optimasi selesai.');
+                    renderResult(data);
+                    loadHistory();
+                    return;
+                } catch (e) {
+                    if (attempt < maxRetries && (e.message.includes('HTTP 500') || e.message.includes('HTTP 504'))) {
+                        continue;
+                    }
+                    clearBusy('error', 'Optimasi gagal: ' + e.message);
+                    document.getElementById('logArea').innerHTML = `<div class="alert alert-danger">Error: ${e.message}</div>`;
+                    return;
+                }
             }
         }
 
