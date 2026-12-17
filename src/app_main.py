@@ -152,12 +152,25 @@ class PRNG:
         return self.random.randint(a, b)
 
 class EvaluationUtils:
+    # Cap for heavy bit-count operations to bound memory on large files
+    _MAX_SAMPLE = 64 * 1024  # 64 KB
+
+    @staticmethod
+    def _sample_data(data, limit=None):
+        limit = limit or EvaluationUtils._MAX_SAMPLE
+        if len(data) <= limit:
+            return data
+        import random
+        # Uniform random sampling keeps the statistical estimate unbiased
+        return bytes(random.sample(list(data), limit))
+
     @staticmethod
     def calculate_entropy(data_bytes):
         if not data_bytes: return 0
+        sample = EvaluationUtils._sample_data(data_bytes)
         entropy = 0
-        length = len(data_bytes)
-        counter = collections.Counter(data_bytes)
+        length = len(sample)
+        counter = collections.Counter(sample)
         for count in counter.values():
             p_x = count / length
             entropy += - p_x * math.log2(p_x)
@@ -165,11 +178,14 @@ class EvaluationUtils:
 
     @staticmethod
     def calculate_avalanche_effect(ciphertext1_bytes, ciphertext2_bytes):
-        min_len = min(len(ciphertext1_bytes), len(ciphertext2_bytes))
+        c1 = EvaluationUtils._sample_data(ciphertext1_bytes)
+        c2 = EvaluationUtils._sample_data(ciphertext2_bytes)
+        # Both samples are the same length (capped at _MAX_SAMPLE)
+        min_len = min(len(c1), len(c2))
         if not min_len: return 0.0
-            
-        diff_bits = bin(int.from_bytes(ciphertext1_bytes[:min_len], 'big')
-                     ^ int.from_bytes(ciphertext2_bytes[:min_len], 'big')).count('1')
+
+        diff_bits = bin(int.from_bytes(c1[:min_len], 'big')
+                     ^ int.from_bytes(c2[:min_len], 'big')).count('1')
 
         total_bits = min_len * 8
         if total_bits > 0:
@@ -1096,14 +1112,16 @@ class GeneticUtils:
     @staticmethod
     def _fitness_from_cipher(plain_bytes, key_bytes, is_image):
         fixed_iv = b'\x00' * 16
+        # Cap input to 256 KB to avoid OOM on 512 MB Render free tier
+        sample = plain_bytes[: 256 * 1024]
         cipher = AES.new(key_bytes, AES.MODE_CBC, iv=fixed_iv)
-        padded = pad(plain_bytes, AES.block_size)
+        padded = pad(sample, AES.block_size)
         c1 = cipher.encrypt(padded)
 
         entropy = EvaluationUtils.calculate_entropy(c1)
         ent_norm = min(entropy / 8.0, 1.0)
 
-        modified = bytearray(plain_bytes)
+        modified = bytearray(sample)
         bit_to_flip = 0 if is_image else len(modified) // 2
         modified[bit_to_flip] ^= 0x01
         cipher2 = AES.new(key_bytes, AES.MODE_CBC, iv=fixed_iv)
@@ -1111,8 +1129,9 @@ class GeneticUtils:
         ae = EvaluationUtils.calculate_avalanche_effect(c1, c2)
         ava_norm = 1 - abs(ae - 50.0) / 50.0
 
-        total_bits = len(c1) * 8
-        ones = bin(int.from_bytes(c1, 'big')).count('1')
+        c1_sample = EvaluationUtils._sample_data(c1)
+        total_bits = len(c1_sample) * 8
+        ones = bin(int.from_bytes(c1_sample, 'big')).count('1')
         frac1 = ones / total_bits if total_bits else 0.5
         bit_norm = 1 - 2 * abs(frac1 - 0.5)
 
@@ -2098,11 +2117,12 @@ def download_excel():
             for k, v in d.items():
                 d[k] = clean_illegal_chars(v)
 
-        cols_std = ['filename', 'method', 'key_length', 'avalanche', 'time_taken', 'time_decryption',
+        cols_std = ['filename', 'method', 'key_length', 'fitness', 'avalanche', 'time_taken', 'time_decryption',
                     'entropy', 'p_value', 'npcr', 'uaci',
                     'corr_plain', 'corr_cipher', 'timestamp']
         rename_map = {
             'p_value': 'P-Value',
+            'fitness': 'Fitness',
             'avalanche': 'Avalanche (%)',
             'time_taken': 'Waktu Enkripsi (s)',
             'time_decryption': 'Waktu Dekripsi (s)',
