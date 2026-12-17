@@ -377,14 +377,15 @@
                 mut_rate: document.getElementById('mutRate').value, cross_rate: document.getElementById('crossRate').value
             };
 
-            const maxRetries = 2;
+            const maxRetries = 3;
             for (let attempt = 1; attempt <= maxRetries; attempt++) {
+                if (attempt > 1) {
+                    const waitSec = attempt === 2 ? 8 : 12;
+                    document.getElementById('logArea').innerHTML = `<div class='text-center mt-5 text-warning'><div class='spinner-border' role='status'></div><div class='mt-2 fw-bold'>Server sibuk — menunggu ${waitSec} detik, coba ulang (${attempt}/${maxRetries})...</div></div>`;
+                    setBusy('Menunggu lalu mencoba ulang (percobaan ' + attempt + ')...');
+                    await new Promise(r => setTimeout(r, waitSec * 1000));
+                }
                 try {
-                    if (attempt > 1) {
-                        document.getElementById('logArea').innerHTML = `<div class='text-center mt-5 text-warning'><div class='spinner-border' role='status'></div><div class='mt-2 fw-bold'>Timeout — mencoba ulang (${attempt}/${maxRetries})...</div></div>`;
-                        setBusy('Mencoba ulang optimasi (percobaan ' + attempt + ')...');
-                        await new Promise(r => setTimeout(r, 3000));
-                    }
                     const res = await fetch('/run_optimization', {
                         method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
                     });
@@ -394,10 +395,12 @@
                     loadHistory();
                     return;
                 } catch (e) {
-                    if (attempt < maxRetries && (e.message.includes('HTTP 500') || e.message.includes('HTTP 504'))) {
+                    const isTimeout = /HTTP 500|HTTP 502|HTTP 503|HTTP 504/.test(e.message);
+                    const isNetwork = e.name === 'TypeError';
+                    if (attempt < maxRetries && (isTimeout || isNetwork)) {
                         continue;
                     }
-                    clearBusy('error', 'Optimasi gagal: ' + e.message);
+                    clearBusy('error', 'Optimasi gagal: ' + e.message + (attempt < 3 && !isTimeout && !isNetwork ? '' : ''));
                     document.getElementById('logArea').innerHTML = `<div class="alert alert-danger">Error: ${e.message}</div>`;
                     return;
                 }

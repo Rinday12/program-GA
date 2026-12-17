@@ -1629,6 +1629,22 @@ def upload_file():
     file.save(path)
     return jsonify(GeneticUtils.generate_key_from_metadata(path, int(request.form.get('key_length', 32))))
 
+@app.errorhandler(500)
+def handle_500(e):
+    return jsonify({'error': str(e)}), 500
+
+@app.errorhandler(502)
+def handle_502(e):
+    return jsonify({'error': 'Bad Gateway: ' + str(e)}), 502
+
+@app.errorhandler(503)
+def handle_503(e):
+    return jsonify({'error': 'Service Unavailable: ' + str(e)}), 503
+
+@app.errorhandler(504)
+def handle_504(e):
+    return jsonify({'error': 'Gateway Timeout: ' + str(e)}), 504
+
 @app.route('/run_optimization', methods=['POST'])
 def run_optimization():
     data = request.json
