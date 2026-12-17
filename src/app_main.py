@@ -1112,8 +1112,9 @@ class GeneticUtils:
     @staticmethod
     def _fitness_from_cipher(plain_bytes, key_bytes, is_image):
         fixed_iv = b'\x00' * 16
-        # Cap input to 256 KB to avoid OOM on 512 MB Render free tier
-        sample = plain_bytes[: 256 * 1024]
+        # Cap input to 64 KB (same as _MAX_SAMPLE) — 256 KB was too slow
+        # for GA (50 individuals × 100 gens = ~1.28 GB AES work on Render)
+        sample = plain_bytes[: EvaluationUtils._MAX_SAMPLE]
         cipher = AES.new(key_bytes, AES.MODE_CBC, iv=fixed_iv)
         padded = pad(sample, AES.block_size)
         c1 = cipher.encrypt(padded)
