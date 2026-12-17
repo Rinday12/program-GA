@@ -1645,9 +1645,18 @@ def handle_503(e):
 def handle_504(e):
     return jsonify({'error': 'Gateway Timeout: ' + str(e)}), 504
 
+@app.errorhandler(Exception)
+def handle_exception(e):
+    from werkzeug.exceptions import HTTPException
+    if isinstance(e, HTTPException):
+        return jsonify({'error': e.name + ': ' + e.description}), e.code
+    import traceback
+    traceback.print_exc()
+    return jsonify({'error': str(e)}), 500
+
 @app.route('/run_optimization', methods=['POST'])
 def run_optimization():
-    data = request.json
+    data = request.get_json(silent=True) or {}
     mode = data.get('mode', 'ga')
 
     if mode == 'aes_only':
