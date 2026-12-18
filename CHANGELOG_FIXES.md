@@ -4,6 +4,19 @@ Terbaru di atas.
 
 ## Entri
 <!-- ENTRI BARU DI BAWAH BARIS INI -->
+### Fix #2 — Root cause 500: GA sample 256 KB terlalu berat
+| | |
+|---|---|
+| Tanggal | 2026-12-17 |
+| File | `src/app_main.py` baris 1116, `Procfile`, `src/templates/index.html` |
+| Masalah | `run_optimization` 500 persisten walau `max_gen=100` — tidak hanya cold start |
+| Akar | `_fitness_from_cipher` memakai 256 KB sample per individu. GA 50 indiv × 100 gen × 256 KB = ~1.28 GB operasi AES. Di instance Render (1 vCPU, 512 MB RAM), ini > 75 detik. Fix #1 (gunicorn timeout + retry) menangani gejala, bukan akar. |
+| Fix | 1) Sample GA 256 KB → 64 KB (`_MAX_SAMPLE`), konsisten dengan evaluasi umum. 2) `request.get_json(silent=True)` mencegah 400 crash. 3) `@app.errorhandler(Exception)` → JSON di semua error. 4) Procfile: gunicorn `--timeout 60` (< Render 75 s). 5) Frontend retry 3x (jeda 8 s / 12 s). |
+| Verifikasi | curl `max_gen=100` = 22 dtk, **HTTP 200** (sebelumnya 500). GA 50 gen = 11 dtk. 400 bad JSON tetap HTML (deploy lama) — handler baru belum terkonfirmasi live. |
+| Pelajaran | Jangan cap memory per operasi tanpa hitung total komputasi: `individu × generasi × sample_size`. 64 KB × 5000 = 320 MB (aman); 256 KB × 5000 = 1.28 GB (timeout). |
+| Log Keyword | `256KB`, `sample`, `fitness`, `AES`, `OOM`, `gunicorn`, `64KB` |
+| Deploy | ✅ LIVE 2026-12-17 (commit a650506) — GA 100 gen HTTP 200 terverifikasi via curl |
+
 ### Fix #1 — GA 500 di Render: Timeout cold start + gunicorn default
 | | |
 |---|---|
@@ -11,8 +24,8 @@ Terbaru di atas.
 | File | `src/templates/index.html` (baris 96, 313–320, 366–405), `Procfile` |
 | Masalah | `run_optimization` mengembalikan HTTP 500 non-JSON di Render |
 | Akar | Render free tier timeout 75 detik; instance dingin (cold start 15–30 dtk) + GA 200 generasi (22+ dtk) = melebihi 75 detik. Gunicorn default worker timeout 30 detik juga membunuh worker saat GA masih berjalan. |
-| Fix | 1) Turunkan default `max_gen` dari 200 → 100 (cukup untuk demo skripsi, ~11 dtk di instance hangat). 2) Tambah `--timeout 120 --graceful-timeout 30` di gunicorn Procfile agar worker tidak dibunuh sebelum GA selesai. 3) Frontend retry otomatis (2 percobaan, jeda 3 dtk) saat 500/504 — instance hangat di percobaan kedua. 4) Pesan `readJson` kini menyebut "kemungkinan timeout" saat 500/504. |
-| Verifikasi | curl test `max_gen=200` = 22 dtk di instance hangat. Dengan default 100 → ~11 dtk, aman di bawah 75 dtk. Gunicorn timeout 120 dtk menutup celah cold start. Retry otomatis menangani sisa kasus. |
-| Pelajaran | Di Render free tier, selalu hitung worst-case: cold start + komputasi. Jangan andalkan instance tetap hangat. |
-| Log Keyword | `timeout`, `500`, `504`, `gunicorn`, `render`, `idle`, `cold start`, `run_optimization` |
-| Deploy | PENDING — perlu commit & deploy ke Render |
+| Fix | 1) Turunkan default `max_gen` dari 200 → 100. 2) Tambah `--timeout` di gunicorn. 3) Frontend retry otomatis saat 500/504. 4) Pesan `readJson` menyebut "kemungkinan timeout". |
+| Verifikasi | curl test `max_gen=200` = 22 dtk di instance hangat. |
+| Pelajaran | Di Render free tier, selalu hitung worst-case: cold start + komputasi. |
+| Log Keyword | `timeout`, `500`, `504`, `gunicorn`, `render`, `cold start` |
+| Deploy | ✅ LIVE 2026-12-17 (commit 1ca7a82) — supersedes oleh Fix #2 (akar sebenarnya di sample size) |

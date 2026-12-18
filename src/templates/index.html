@@ -150,6 +150,12 @@
                                         </div>
                                     </div>
                                 </div>
+                                <div id="fitnessPerStageSection" class="mb-2" style="display:none;">
+                                    <div class="card border-primary">
+                                        <div class="card-header py-1 text-center small fw-bold"><i class="fas fa-list-ol"></i> Evaluasi Fitness per Tahapan GA</div>
+                                        <div class="card-body p-2" id="fitnessPerStageBody"></div>
+                                    </div>
+                                </div>
                                 <div id="pixelHistogramSection" class="mb-2" style="display:none;">
                                     <div class="card border-primary">
                                         <div class="card-header py-1 text-center small fw-bold"><i class="fas fa-wave-square"></i> Histogram Pixel (0-255)</div>
@@ -263,6 +269,7 @@
             destroyChart('fitnessHistogramChart');
             destroyChart('pixelHistogramChart');
             document.getElementById('fitnessHistogramSection').style.display = 'none';
+            document.getElementById('fitnessPerStageSection').style.display = 'none';
             document.getElementById('pixelHistogramSection').style.display = 'none';
             document.getElementById('metricsArea').innerHTML = RESULTS_PLACEHOLDER;
             document.getElementById('cipherPreviewSection').style.display = 'none';
@@ -545,6 +552,13 @@
                 renderFitnessHistogram(result.fitness_distribution);
             } else {
                 fitnessSection.style.display = 'none';
+            }
+
+            const stageSection = document.getElementById('fitnessPerStageSection');
+            if (result.ga_steps && result.ga_steps.fitness_per_stage && result.ga_steps.fitness_per_stage.length > 0) {
+                renderFitnessPerStage(result.ga_steps.fitness_per_stage);
+            } else {
+                stageSection.style.display = 'none';
             }
 
             const pixelSection = document.getElementById('pixelHistogramSection');
@@ -894,6 +908,7 @@ const safeFilename = String(row.filename || '').replace(/&/g,'&amp;').replace(/<
                 logs: row.logs || [],
                 simulation_html: row.simulation_html || '',
                 fitness_distribution: row.fitness_distribution || null,
+                ga_steps: row.ga_steps || null,
                 fitness_history: row.fitness_history || [],
                 avg_history: row.avg_history || []
             };
@@ -923,6 +938,64 @@ const safeFilename = String(row.filename || '').replace(/&/g,'&amp;').replace(/<
                     renderCipherPreview(preview, result.enc_filename, result.source_filename);
                 }
             } catch(e) { alert("Gagal memuat detail riwayat: " + e); }
+        }
+
+        function renderFitnessPerStage(stageData) {
+            const section = document.getElementById('fitnessPerStageSection');
+            section.style.display = 'block';
+            const body = document.getElementById('fitnessPerStageBody');
+            if (!stageData || !stageData.length) { section.style.display = 'none'; return; }
+
+            const stageColors = {
+                'awal': '#0d6efd',
+                'setelah_selection': '#ffc107',
+                'setelah_crossover_dan_mutasi': '#198754',
+                'setelah_elitisme': '#6f42c1',
+                'akhir': '#dc3545'
+            };
+
+            let html = `
+                <div class="table-responsive">
+                <table class="table table-sm table-bordered mb-0" style="font-size:0.8rem;">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Tahapan</th>
+                            <th class="text-end">Max Fitness</th>
+                            <th class="text-end">Avg Fitness</th>
+                            <th class="text-end">Min Fitness</th>
+                            <th>Kandidat Kunci</th>
+                        </tr>
+                    </thead>
+                    <tbody>`;
+
+            stageData.forEach(s => {
+                const color = stageColors[s.stage] || '#6c757d';
+                const keyDisplay = s.best_key ? s.best_key.substring(0, 16) : '-';
+                const keyFull = s.best_key ? s.best_key : '';
+                html += `<tr>
+                    <td style="border-left:3px solid ${color};"><span style="font-weight:600;">${s.label || s.stage}</span></td>
+                    <td class="text-end fw-bold" style="color:${color};">${s.max != null ? s.max : '-'}</td>
+                    <td class="text-end">${s.avg != null ? s.avg : '-'}</td>
+                    <td class="text-end">${s.min != null ? s.min : '-'}</td>
+                    <td class="font-monospace text-dark" title="${keyFull}">${keyDisplay}</td>
+                </tr>`;
+            });
+
+            html += `</tbody></table></div>`;
+
+            // Ringkasan perubahan fitness antar-tahapan
+            if (stageData.length >= 2) {
+                const first = stageData[0];
+                const last = stageData[stageData.length - 1];
+                const delta = (last.max || 0) - (first.max || 0);
+                const deltaPct = first.max ? ((delta / first.max) * 100).toFixed(1) : '0';
+                html += `<div class="mt-2 small text-muted d-flex justify-content-between">
+                    <span>Perubahan Max Fitness (awal → akhir): <strong class="${delta >= 0 ? 'text-success' : 'text-danger'}">${delta >= 0 ? '+' : ''}${delta.toFixed(2)} (${deltaPct}%)</strong></span>
+                    <span>Jumlah tahapan: ${stageData.length}</span>
+                </div>`;
+            }
+
+            body.innerHTML = html;
         }
 
         function renderFitnessHistogram(fitnessData) {

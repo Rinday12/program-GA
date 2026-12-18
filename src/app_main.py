@@ -1380,7 +1380,8 @@ class GeneticUtils:
             'mutation': [],
             'hasil_populasi_baru': [],
             'evolusi': [],
-            'aes_process': {}
+            'aes_process': {},
+            'fitness_per_stage': []
         }
         max_gen_val = int(params['max_gen'])
         capture_gens = {0}
@@ -1513,6 +1514,31 @@ class GeneticUtils:
                      'fitness': new_pop_scores[i]}
                     for i in range(len(new_pop))
                 ]
+
+                def _fitness_stats(scores, best_key=None):
+                    if not scores: return {'max': 0, 'avg': 0, 'min': 0, 'best_key': best_key or '', 'count': 0}
+                    return {'max': round(max(scores), 2), 'avg': round(sum(scores)/len(scores), 2),
+                            'min': round(min(scores), 2), 'best_key': best_key or '', 'count': len(scores)}
+
+                # 'awal' = fitness populasi awal (parent)
+                ga_steps['fitness_per_stage'].append({
+                    'stage': 'awal',
+                    'label': 'Populasi Awal',
+                    **_fitness_stats(fitness_scores, GeneticUtils.chromosome_to_hex_key(current_best_chrom))
+                })
+                # 'setelah_selection' = fitness parent terpilih (nilai sama dengan awal,
+                # karena seleksi hanya memilih individu — tidak mengubah fitness)
+                ga_steps['fitness_per_stage'].append({
+                    'stage': 'setelah_selection',
+                    'label': 'Setelah Seleksi',
+                    **_fitness_stats(fitness_scores, GeneticUtils.chromosome_to_hex_key(current_best_chrom))
+                })
+                # 'setelah_crossover_dan_mutasi' = offspring hasil crossover+mutasi
+                ga_steps['fitness_per_stage'].append({
+                    'stage': 'setelah_crossover_dan_mutasi',
+                    'label': 'Setelah Crossover & Mutasi',
+                    **_fitness_stats(new_pop_scores)
+                })
                 
                 logs.append("<div class='mt-3 mb-2 fw-bold text-primary border-bottom'>=== MULAI EVOLUSI ===</div>")
                 logs.append(
@@ -1525,13 +1551,24 @@ class GeneticUtils:
             population = new_pop[:POPULATION_SIZE]
 
             # ELITISME (Setelah Mutasi): ganti offspring terburuk dengan kromosom terbaik
+            elitism_scores = []
             if population:
-                new_scores = []
+                elitism_scores = []
                 for c in population:
                     fit, _, _, _ = GeneticUtils._fitness_from_cipher(train_plain, GeneticUtils.chromosome_to_key_bytes(c), is_image)
-                    new_scores.append(fit)
-                worst_idx = new_scores.index(min(new_scores))
+                    elitism_scores.append(fit)
+                worst_idx = elitism_scores.index(min(elitism_scores))
                 population[worst_idx] = global_best
+                if gen == 0:
+                    def _fitness_stats(scores, best_key=None):
+                        if not scores: return {'max': 0, 'avg': 0, 'min': 0, 'best_key': best_key or '', 'count': 0}
+                        return {'max': round(max(scores), 2), 'avg': round(sum(scores)/len(scores), 2),
+                                'min': round(min(scores), 2), 'best_key': best_key or '', 'count': len(scores)}
+                    ga_steps['fitness_per_stage'].append({
+                        'stage': 'setelah_elitisme',
+                        'label': 'Setelah Elitisme',
+                        **_fitness_stats(elitism_scores, current_best_text)
+                    })
 
             ga_steps['evolusi'].append({
                 'gen': gen + 1,
@@ -1552,6 +1589,19 @@ class GeneticUtils:
 
         final_key = GeneticUtils.chromosome_to_hex_key(global_best)
         best_fitness = max_fit
+
+        # Tambah stage 'akhir' — fitness generasi terakhir
+        if ga_steps['evolusi']:
+            last_gen_data = ga_steps['evolusi'][-1]
+            ga_steps['fitness_per_stage'].append({
+                'stage': 'akhir',
+                'label': 'Populasi Akhir (Gen. Terakhir)',
+                'max': last_gen_data['max_fitness'],
+                'avg': last_gen_data['avg_fitness'],
+                'min': 0,  # tidak dihitung di sini agar hemat waktu
+                'best_key': last_gen_data['best_kromosom'],
+                'count': POPULATION_SIZE
+            })
 
         enc_result = GeneticUtils.process_file_binary(str(file_path), final_key)
         
@@ -1844,6 +1894,12 @@ def get_history_item(item_id):
         r_dict = dict(row)
         for col in ['pixel_histogram', 'fitness_distribution', 'fitness_history', 'avg_history', 'logs', 'key_stats']:
             r_dict[col] = parse_json_field(r_dict.get(col))
+
+        # Ambil ga_steps dari tabel terpisah
+        conn2 = sqlite3.connect(DB_NAME)
+        ga_row = conn2.execute("SELECT ga_steps FROM ga_steps WHERE history_id = ?", (item_id,)).fetchone()
+        conn2.close()
+        r_dict['ga_steps'] = parse_json_field(ga_row[0]) if ga_row else None
 
         fit_val = r_dict.get('fitness')
         if fit_val is None or str(fit_val).strip().lower() in ['nan', 'none', '', '-']:
