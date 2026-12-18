@@ -40,6 +40,9 @@ W_ENT = 1/3
 W_AVA = 1/3
 W_BIT = 1/3
 MAX_FITNESS = 100000
+# 1 generasi GA ≈ 22,5 dtk (5× evaluasi fitness, 64KB sample). Render memotong
+# request > 75 dtk → maks 3 generasi per request. Di atas itu = timeout.
+GA_CHUNK_SIZE = 3
 
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 os.makedirs(app.config['RESULTS_FOLDER'], exist_ok=True)
@@ -81,6 +84,16 @@ def init_db():
             history_id INTEGER NOT NULL,
             ga_steps TEXT,
             FOREIGN KEY (history_id) REFERENCES history(id)
+        )
+    ''')
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS ga_state (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            state_key TEXT UNIQUE NOT NULL,
+            state_data TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'running',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     ''')
     conn.commit()
@@ -134,6 +147,36 @@ def save_ga_steps(history_id, ga_steps_data):
         conn.close()
     except Exception as e:
         print(f"Error saving GA steps: {e}")
+
+def save_ga_state(state_key, state_data, status='running'):
+    try:
+        conn = sqlite3.connect(DB_NAME)
+        c = conn.cursor()
+        payload = json.dumps(state_data, default=str)
+        c.execute('''INSERT INTO ga_state (state_key, state_data, status) VALUES (?, ?, ?)
+                     ON CONFLICT(state_key) DO UPDATE SET
+                       state_data = excluded.state_data,
+                       status = excluded.status,
+                       updated_at = CURRENT_TIMESTAMP''',
+                  (state_key, payload, status))
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        print(f"Error saving GA state: {e}")
+
+def load_ga_state(state_key):
+    try:
+        conn = sqlite3.connect(DB_NAME)
+        row = conn.execute("SELECT state_data, status FROM ga_state WHERE state_key = ?", (state_key,)).fetchone()
+        conn.close()
+        if not row:
+            return None
+        data = json.loads(row[0])
+        data['_status'] = row[1]
+        return data
+    except Exception as e:
+        print(f"Error loading GA state: {e}")
+        return None
 
 init_db()
 
@@ -1392,11 +1435,34 @@ class GeneticUtils:
         safe_target = target_key.replace('<', '&lt;').replace('>', '&gt;')
         logs.append(f"<div class='alert alert-info py-1 mb-2 small'><strong>[INIT]</strong> Mode: {mode.upper()} | Target: '{safe_target}' | <strong>Seed: {base_seed}</strong></div>")
         
-        first_gen_log = "" 
+        first_gen_log = ""
         total_gen_duration = 0
         gen_count_real = 0
 
-        for gen in range(int(params['max_gen'])):
+        # Chunking: lanjutkan dari gen terakhir yang tersimpan (state di tabel
+        # ga_state), atau 0 untuk run baru. Setiap request hanya mengerjakan
+        # GA_CHUNK_SIZE generasi agar tak memotong timeout Render (75 dtk).
+        start_gen = 0
+        resumed_state = None
+        state_key = params.get('state_key')
+        if state_key:
+            resumed_state = load_ga_state(state_key)
+            if resumed_state and 'gen' in resumed_state:
+                start_gen = resumed_state['gen']
+                population = resumed_state['population']
+                max_fit = resumed_state.get('max_fit', 0)
+                global_best = resumed_state.get('global_best')
+                logs = resumed_state.get('logs', [])
+                avg_history = resumed_state.get('avg_history', [])
+                best_hist = resumed_state.get('best_hist', [])
+                fitness_distribution = resumed_state.get('fitness_distribution', [])
+                ga_steps.update(resumed_state.get('ga_steps', {}))
+                base_seed = resumed_state.get('base_seed', base_seed)
+
+        end_gen = min(start_gen + GA_CHUNK_SIZE, int(params['max_gen']))
+        done = end_gen >= int(params['max_gen'])
+
+        for gen in range(start_gen, end_gen):
             gen_start_time = time.perf_counter()
 
             fitness_scores = []
@@ -1584,6 +1650,34 @@ class GeneticUtils:
             total_gen_duration += (gen_end_time - gen_start_time)
             gen_count_real += 1
 
+            # Simpan state setelah tiap generasi agar chunk berikutnya bisa
+            # melanjutkannya (Render timeout 75 dtk dipotong jadi beberapa chunk)
+            if state_key and not done:
+                save_ga_state(state_key, {
+                    'gen': gen + 1,
+                    'population': population,
+                    'max_fit': max_fit,
+                    'global_best': global_best,
+                    'logs': logs,
+                    'avg_history': avg_history,
+                    'best_hist': best_hist,
+                    'fitness_distribution': fitness_distribution,
+                    'ga_steps': ga_steps,
+                    'base_seed': base_seed
+                }, status='running')
+
+        # Jika chunk belum tuntas, kembalikan state parsial tanpa enkripsi akhir
+        if state_key and not done:
+            return {
+                'state_key': state_key,
+                'done': False,
+                'next_gen': end_gen,
+                'max_gen': int(params['max_gen']),
+                'logs': logs,
+                'ga_steps': ga_steps,
+                'partial': True
+            }
+
         avg_gen_time = total_gen_duration / gen_count_real if gen_count_real > 0 else 0
         logs.append(f"<div class='alert alert-secondary py-1 small mt-2'>⏱️ Rata-rata waktu per generasi: <strong>{avg_gen_time:.6f} detik</strong></div>")
 
@@ -1658,7 +1752,10 @@ class GeneticUtils:
             'preview': enc_result.get('preview'),
             'source_filename': filename,
             'simulation_html': simulation_html,
-            'ga_steps': ga_steps
+            'ga_steps': ga_steps,
+            'done': True,
+            'next_gen': int(params['max_gen']),
+            'max_gen': int(params['max_gen'])
         }
 
 # ==========================================
@@ -1713,6 +1810,7 @@ def run_optimization():
     if mode == 'aes_only':
         target_key = data.get('target_key') or ''
         filename = secure_filename(data.get('filename', ''))
+        use_chunk = False
         # F1 fix: validasi hasil join tetap berada di dalam UPLOAD_FOLDER
         upload_dir = Path(app.config['UPLOAD_FOLDER']).resolve()
         resolved = (upload_dir / filename).resolve()
@@ -1789,11 +1887,18 @@ def run_optimization():
     else:
         # F2 fix (review putaran 2): lindungi pemanggilan GA agar error menjadi JSON, bukan 500
         target_key = data.get('target_key') or ''
+        use_chunk = bool(data.get('chunk'))
+        if use_chunk and not data.get('state_key'):
+            # Run baru dalam mode chunked: buat state_key, jalankan chunk pertama
+            data['state_key'] = f"ga_{int(time.time()*1000)}_{random.randint(100,999)}"
         try:
             result = GeneticUtils.run_genetic_algorithm_murni(target_key, data.get('filename') or '', data)
         except (FileNotFoundError, IsADirectoryError):
             return jsonify({'error': 'File tidak ditemukan atau tidak valid: ' + str(data.get('filename'))}), 404
         method_name = "GA+AES"
+        # Chunk belum tuntas → kembalikan progress parsial, jangan simpan ke history
+        if use_chunk and result.get('partial'):
+            return jsonify(result)
 
     # Penanganan Nilai Metrik agar aman masuk database
     metrics = result.get('metrics', {})
@@ -1852,6 +1957,9 @@ def run_optimization():
     })
     if history_id and result.get('ga_steps'):
         save_ga_steps(history_id, result['ga_steps'])
+    # Jika run ini adalah chunk terakhir dari proses chunked, tandai state-nya 'done'
+    if use_chunk and result.get('done') and data.get('state_key'):
+        save_ga_state(data['state_key'], {}, status='done')
     return jsonify(result)
 
 @app.route('/get_history', methods=['GET'])

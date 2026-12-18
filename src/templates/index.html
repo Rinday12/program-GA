@@ -381,37 +381,76 @@
             const payload = {
                 filename: serverFilename, target_key: targetKey, mode: method,
                 max_gen: document.getElementById('maxGen').value,
-                mut_rate: document.getElementById('mutRate').value, cross_rate: document.getElementById('crossRate').value
+                mut_rate: document.getElementById('mutRate').value, cross_rate: document.getElementById('crossRate').value,
+                chunk: true  // pecah jadi beberapa request agar tidak kena timeout Render 75 dtk
             };
 
-            const maxRetries = 3;
-            for (let attempt = 1; attempt <= maxRetries; attempt++) {
-                if (attempt > 1) {
-                    const waitSec = attempt === 2 ? 8 : 12;
-                    document.getElementById('logArea').innerHTML = `<div class='text-center mt-5 text-warning'><div class='spinner-border' role='status'></div><div class='mt-2 fw-bold'>Server sibuk — menunggu ${waitSec} detik, coba ulang (${attempt}/${maxRetries})...</div></div>`;
-                    setBusy('Menunggu lalu mencoba ulang (percobaan ' + attempt + ')...');
-                    await new Promise(r => setTimeout(r, waitSec * 1000));
+            let stateKey = null;
+            const maxChunks = Math.ceil(parseInt(payload.max_gen || '0') / 3) + 2;
+            let chunkIdx = 0;
+
+            while (chunkIdx < maxChunks) {
+                chunkIdx++;
+                if (stateKey) {
+                    payload.state_key = stateKey;
+                    payload.chunk = true;
+                } else {
+                    delete payload.state_key;
                 }
-                try {
-                    const res = await fetch('/run_optimization', {
-                        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
-                    });
-                    const data = await readJson(res);
-                    clearBusy('ok', 'Optimasi selesai.');
-                    renderResult(data);
-                    loadHistory();
-                    return;
-                } catch (e) {
-                    const isTimeout = /HTTP 500|HTTP 502|HTTP 503|HTTP 504/.test(e.message);
-                    const isNetwork = e.name === 'TypeError';
-                    if (attempt < maxRetries && (isTimeout || isNetwork)) {
-                        continue;
+
+                document.getElementById('logArea').innerHTML = `<div class='text-center mt-4 text-primary'><div class='spinner-border' role='status'></div><div class='mt-2 fw-bold'>Menjalankan chunk ${chunkIdx}...</div></div>`;
+                setBusy(`Menjalankan optimasi GA... (chunk ${chunkIdx})`);
+
+                let data = null;
+                // retry tiap chunk: 3x, jeda 3 dtk (transient errors), lalu lanjut
+                for (let attempt = 1; attempt <= 3; attempt++) {
+                    if (attempt > 1) {
+                        await new Promise(r => setTimeout(r, 3000));
                     }
-                    clearBusy('error', 'Optimasi gagal: ' + e.message + (attempt < 3 && !isTimeout && !isNetwork ? '' : ''));
-                    document.getElementById('logArea').innerHTML = `<div class="alert alert-danger">Error: ${e.message}</div>`;
+                    try {
+                        const res = await fetch('/run_optimization', {
+                            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+                        });
+                        data = await readJson(res);
+                        break;
+                    } catch (e) {
+                        const isTimeout = /HTTP 500|HTTP 502|HTTP 503|HTTP 504/.test(e.message);
+                        const isNetwork = e.name === 'TypeError';
+                        if (attempt < 3 && (isTimeout || isNetwork)) {
+                            continue;
+                        }
+                        clearBusy('error', `Optimasi gagal di chunk ${chunkIdx}: ` + e.message);
+                        document.getElementById('logArea').innerHTML = `<div class="alert alert-danger">Error: ${e.message}</div>`;
+                        return;
+                    }
+                }
+
+                if (!data) {
+                    clearBusy('error', 'Respons kosong dari server.');
+                    document.getElementById('logArea').innerHTML = `<div class="alert alert-danger">Respons kosong.</div>`;
                     return;
                 }
+                if (data.error) {
+                    clearBusy('error', 'Optimasi gagal: ' + data.error);
+                    document.getElementById('logArea').innerHTML = `<div class="alert alert-danger">Error: ${data.error}</div>`;
+                    return;
+                }
+                if (data.state_key) stateKey = data.state_key;
+
+                if (data.partial && !data.done) {
+                    // chunk belum selesai — lanjutkan dari gen berikutnya
+                    continue;
+                }
+
+                // chunk terakhir / run tuntas
+                clearBusy('ok', 'Optimasi selesai.');
+                renderResult(data);
+                loadHistory();
+                return;
             }
+
+            clearBusy('error', 'Mencapai batas chunk tanpa hasil final.');
+            document.getElementById('logArea').innerHTML = `<div class="alert alert-danger">Mencapai batas chunk.</div>`;
         }
 
         function fmtP(v) {

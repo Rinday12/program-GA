@@ -4,6 +4,19 @@ Terbaru di atas.
 
 ## Entri
 <!-- ENTRI BARU DI BAWAH BARIS INI -->
+### Fix #3 — Chunking GA: pecah run jadi beberapa request < 75 dtk
+| | |
+|---|---|
+| Tanggal | 2026-12-18 |
+| File | `src/app_main.py` (chunking backend + `ga_state` SQLite), `src/templates/index.html` (loop chunk frontend) |
+| Masalah | GA 100 generasi = ±195 detik per request; Render (hard limit 75 dtk) timeout HTTP 500/504 setiap kali |
+| Akar | Seluruh loop `for gen in range(max_gen)` dijalankan dalam satu request; tidak ada mekanisme chunking |
+| Fix | 1. Tabel `ga_state` (SQLite) menyimpan populasi, `max_fit`, `global_best`, logs, `ga_steps`, `base_seed` antar-chunk. 2. `run_genetic_algorithm_murni` menerima `state_key` — lanjut dari `start_gen`, proses `GA_CHUNK_SIZE=3` gen, return `partial:true` jika belum tuntas. 3. Endpoint `/run_optimization` auto-buat `state_key` saat `chunk:true` tanpa `state_key` (run baru). 4. Frontend `runOptimization()` loop: kirim chunk → terima `state_key` + `partial` → kirim chunk berikutnya → hingga `done:true` → `renderResult`. 5. Guard: state dengan status `done` tidak di-resume (KeyError `'gen'`). |
+| Verifikasi | Test 4-chunk `max_gen=10` di localhost: chunk 1-3 = `partial:true` (1.0s+0.8s+1.0s), chunk 4 = `done:true` + `final_key` (0.3s). Total 3.2s. Setiap chunk < 75 dtk. |
+| Pelajaran | Render hard limit 75 dtk tidak bisa dinaikkan tanpa upgrade; solusi = pecah request, bukan percepat komputasi. Simpan state di SQLite (bukan memory) agar tab ditutup di tengah jalan → bisa di-resume dari chunk berikutnya. |
+| Log Keyword | `chunking GA`, `ga_state`, `75 dtk`, `Render timeout`, `partial:true`, `state_key`, `Fix #3` |
+| Deploy | BELUM DEPLOY — lokal terverifikasi 2026-12-18 |
+
 ### Fix #2 — Root cause 500: GA sample 256 KB terlalu berat
 | | |
 |---|---|
