@@ -97,6 +97,9 @@
                     <div class="col-md-4"><label class="form-label text-primary fw-bold small">Mutation Rate (%)</label><input type="number" id="mutRate" class="form-control border-primary" value="5"></div>
                     <div class="col-md-4"><label class="form-label text-primary fw-bold small">Crossover Rate (%)</label><input type="number" id="crossRate" class="form-control border-primary" value="80"></div>
                 </div>
+                <div class="row g-3 mt-1">
+                    <div class="col-md-4"><label class="form-label text-primary fw-bold small" title="0 = nonaktif (semua generasi dijalankan). &ge;1 = berhenti bila fitness terbaik tak naik selama N generasi berturut.">Early Stop (0 = off)</label><input type="number" id="earlyStop" class="form-control border-primary" value="0" min="0" max="500"></div>
+                </div>
                 <div class="mt-4"><button class="btn btn-custom-run w-100 py-2" onclick="runOptimization()"><i class="fas fa-play-circle me-2"></i> JALANKAN OPTIMASI</button></div>
             </div>
         </div>
@@ -378,15 +381,19 @@
             document.getElementById('logArea').innerHTML = `<div class='text-center mt-5 text-primary'><div class='spinner-border' role='status'></div><div class='mt-2 fw-bold'>Memproses...</div></div>`;
             setBusy('Menjalankan optimasi GA...');
 
+            const earlyStopVal = parseInt(document.getElementById('earlyStop').value || '0', 10);
             const payload = {
                 filename: serverFilename, target_key: targetKey, mode: method,
                 max_gen: document.getElementById('maxGen').value,
                 mut_rate: document.getElementById('mutRate').value, cross_rate: document.getElementById('crossRate').value,
-                chunk: true  // pecah jadi beberapa request agar tidak kena timeout Render 75 dtk
+                chunk: true,  // pecah jadi beberapa request agar tidak kena timeout Render 75 dtk
+                early_stop_patience: (earlyStopVal > 0) ? earlyStopVal : 0
             };
 
             let stateKey = null;
-            const maxChunks = Math.ceil(parseInt(payload.max_gen || '0') / 3) + 2;
+            // 15 gen/chunk (sinkron dengan GA_CHUNK_SIZE di app_main.py). early-stop
+            // memangkas chunk bila fitness stagnasi — backstop +2 cukup aman.
+            const maxChunks = Math.ceil(parseInt(payload.max_gen || '0') / 15) + 2;
             let chunkIdx = 0;
 
             while (chunkIdx < maxChunks) {
@@ -697,10 +704,12 @@
 
             const totals = { fitness: 0, akurasi: 0, npcr: 0, uaci: 0, avalanche: 0, entropy: 0, enc: 0, dec: 0, ok: 0 };
             const keyLength = document.getElementById('keyLength').value;
+            const esVal = parseInt(document.getElementById('earlyStop').value || '0', 10);
             const params = {
                 max_gen: document.getElementById('maxGen').value,
                 mut_rate: document.getElementById('mutRate').value,
-                cross_rate: document.getElementById('crossRate').value
+                cross_rate: document.getElementById('crossRate').value,
+                early_stop_patience: esVal > 0 ? esVal : 0
             };
 
             const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -729,12 +738,33 @@
                 if (up.error) { const serverErr = new Error(up.error); serverErr.serverError = true; throw serverErr; }
 
                 const payload = { filename: up.metadata.filename, target_key: up.generated_key, mode: mode, ...params };
+
+                // GA butuh beberapa menit → wajib chunked (Render hard limit 75 dtk/request),
+                // pola sama dengan runOptimization di atas.
                 let res;
-                try {
-                    res = await (await fetch('/run_optimization', {
-                        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-                    })).json();
-                } catch (e) { const serverErr = new Error('jaringan: ' + e.message); serverErr.serverError = true; throw serverErr; }
+                const post = p => (async () => {
+                    try {
+                        return await (await fetch('/run_optimization', {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p)
+                        })).json();
+                    } catch (e) { const serverErr = new Error('jaringan: ' + e.message); serverErr.serverError = true; throw serverErr; }
+                })();
+
+                if (mode === 'ga') {
+                    payload.chunk = true;
+                    res = await post(payload);
+                    if (res.error) { const serverErr = new Error(res.error); serverErr.serverError = true; throw serverErr; }
+                    let guard = 0;
+                    while (res.partial && res.state_key && guard++ < Math.ceil(parseInt(params.max_gen || '0', 10) / 15) + 3) {
+                        // `i` tak terlihat dari sini (scope for-loop) — progress
+                        // antar-chunk ditangani lewat state server, bukan label
+                        const next = await post({ ...payload, state_key: res.state_key });
+                        if (next.error) { const serverErr = new Error(next.error); serverErr.serverError = true; throw serverErr; }
+                        res = next;
+                    }
+                } else {
+                    res = await post(payload);
+                }
                 if (res.error) { const serverErr = new Error(res.error); serverErr.serverError = true; throw serverErr; }
 
                 return { up, res };

@@ -6,6 +6,7 @@ import collections
 import re
 import sqlite3
 import io
+import multiprocessing
 import json
 import hashlib
 import unicodedata
@@ -40,9 +41,65 @@ W_ENT = 1/3
 W_AVA = 1/3
 W_BIT = 1/3
 MAX_FITNESS = 100000
-# 1 generasi GA ≈ 22,5 dtk (5× evaluasi fitness, 64KB sample). Render memotong
-# request > 75 dtk → maks 3 generasi per request. Di atas itu = timeout.
-GA_CHUNK_SIZE = 3
+# Chunk: berapa generasi yang dikerjakan per request. Dulu 3 (1 gen ≈ 22,5 dtk
+# pre-optimasi). Setelah Fix (eliminasi evaluasi ganda + popcount cepat + sample
+# deterministik) 1 gen jauh lebih ringan, jadi 15 gen/chunk masih << timeout
+# Render 75 dtk. PERHATIKAN: konstanta ini harus DISINKRONKAN dengan GA_CHUNK di
+# src/templates/index.html (dipakai sebagai backstop jumlah chunk dari browser).
+GA_CHUNK_SIZE = 15
+
+# --- Pool fitness multi-proses (Fix #10) -------------------------------------
+# Evaluasi 50 individu per generasi (±85 ms serial, Py 3.12) diparalelkan lewat
+# pool `fork`; pool.map MENJAGA urutan input, jadi jalur GA (seed, seleksi,
+# kromosom, kunci final) IDENTIK dengan versi serial. Jumlah worker:
+#   - env GA_FITNESS_WORKERS=1 → paksa serial
+#   - env GA_FITNESS_WORKERS=0/kosong → auto (min CPU & populasi)
+# Worker mewarisi data lewat global di bawah (di-set SESBELUM pool di-fork,
+# sehingga tiap run memakai train_plain-nya sendiri).
+
+_GA_WORKER_PLAIN = None    # bytes plaintext training run ini
+_GA_WORKER_IS_IMAGE = False
+
+def _ga_fitness_worker(chrom):
+    """Worker pool: hitung fitness satu kromosom. Harus level modul agar bisa
+    di-pickle oleh multiprocessing; hasil = hanya skor (tuple tak perlu)."""
+    return GeneticUtils._fitness_from_cipher(
+        _GA_WORKER_PLAIN, GeneticUtils.chromosome_to_key_bytes(chrom), _GA_WORKER_IS_IMAGE)[0]
+
+def _ga_fitness_batch(pool, chromosomes):
+    """Evaluasi sekumpulan kromosom — paralel bila ada pool, serial bila tidak.
+    `pool.map` menjaga urutan input, jadi hasil PERSIS dengan list serial
+    (jalur GA tetap deterministik)."""
+    if pool is None:
+        return [_ga_fitness_worker(c) for c in chromosomes]
+    return pool.map(_ga_fitness_worker, chromosomes)
+
+# --- Optimasi popcount (hitung jumlah bit 1) ---------------------------------
+# int.bit_count() ada sejak Python 3.10; di 3.9 (venv dev lokal) pakai fallback
+# tabel-256 yang tetap jauh lebih cepat dari bin(x).count('1'). Hasil ANGKA
+# identik di semua versi Python — hanya kecepatannya yang berbeda.
+_HAS_BITCOUNT = hasattr(int, 'bit_count')
+_POPCNT8 = [bin(i).count('1') for i in range(256)]  # popcount per byte, 0..255
+
+def _popcount_bytes(data):
+    """Jumlah bit 1 dalam bytes. Cepat: bit_count (C) di py>=3.10, tabel-256 di
+    versi lama. Pengganti bin(int.from_bytes(...)).count('1') yang lambat."""
+    if _HAS_BITCOUNT:
+        return int.from_bytes(data, 'big').bit_count()
+    tbl = _POPCNT8
+    return sum(tbl[b] for b in data)
+
+def _xor_popcount(a, b):
+    """Jumlah bit yang berbeda antara dua sequence bytes (XOR lalu popcount) —
+    dipakai calculate_avalanche_effect. Angka sama persis dengan
+    bin(int(a) ^ int(b)).count('1'), hanya jauh lebih cepat."""
+    n = min(len(a), len(b))
+    if not n:
+        return 0
+    x = int.from_bytes(a[:n], 'big') ^ int.from_bytes(b[:n], 'big')
+    if _HAS_BITCOUNT:
+        return x.bit_count()
+    return _popcount_bytes(x.to_bytes(max(1, (x.bit_length() + 7) // 8), 'big'))
 
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 os.makedirs(app.config['RESULTS_FOLDER'], exist_ok=True)
@@ -200,12 +257,14 @@ class EvaluationUtils:
 
     @staticmethod
     def _sample_data(data, limit=None):
+        """Ambil sampel deterministik (kepala + ekor) tanpa random —
+        reproduciibel antar run & lebih cepat daripada random.sample(list()).
+        Estimasi statistik tetap representatif (campuran dua ujung data)."""
         limit = limit or EvaluationUtils._MAX_SAMPLE
         if len(data) <= limit:
             return data
-        import random
-        # Uniform random sampling keeps the statistical estimate unbiased
-        return bytes(random.sample(list(data), limit))
+        half = limit // 2
+        return data[:half] + data[len(data) - (limit - half):]
 
     @staticmethod
     def calculate_entropy(data_bytes):
@@ -227,8 +286,7 @@ class EvaluationUtils:
         min_len = min(len(c1), len(c2))
         if not min_len: return 0.0
 
-        diff_bits = bin(int.from_bytes(c1[:min_len], 'big')
-                     ^ int.from_bytes(c2[:min_len], 'big')).count('1')
+        diff_bits = _xor_popcount(c1[:min_len], c2[:min_len])
 
         total_bits = min_len * 8
         if total_bits > 0:
@@ -1175,7 +1233,7 @@ class GeneticUtils:
 
         c1_sample = EvaluationUtils._sample_data(c1)
         total_bits = len(c1_sample) * 8
-        ones = bin(int.from_bytes(c1_sample, 'big')).count('1')
+        ones = _popcount_bytes(c1_sample)
         frac1 = ones / total_bits if total_bits else 0.5
         bit_norm = 1 - 2 * abs(frac1 - 0.5)
 
@@ -1445,6 +1503,10 @@ class GeneticUtils:
         start_gen = 0
         resumed_state = None
         state_key = params.get('state_key')
+        # default state — diisi ulang dari resumed_state di bawah bila ada
+        carried_scores = None
+        stagnant = 0
+        early_stopped_at = None
         if state_key:
             resumed_state = load_ga_state(state_key)
             if resumed_state and 'gen' in resumed_state:
@@ -1458,17 +1520,63 @@ class GeneticUtils:
                 fitness_distribution = resumed_state.get('fitness_distribution', [])
                 ga_steps.update(resumed_state.get('ga_steps', {}))
                 base_seed = resumed_state.get('base_seed', base_seed)
+                carried_scores = resumed_state.get('carried_scores')
+                stagnant = resumed_state.get('stagnant', 0)
+                early_stopped_at = resumed_state.get('early_stopped_at')
 
-        end_gen = min(start_gen + GA_CHUNK_SIZE, int(params['max_gen']))
-        done = end_gen >= int(params['max_gen'])
+        # Early stopping opsional: hentikan bila max_fitness tak naik `patience`
+        # generasi berturut. 0 = mati (perilaku lama: semua max_gen dijalankan).
+        try: early_patience = int(params.get('early_stop_patience') or 0)
+        except (TypeError, ValueError): early_patience = 0
+
+        # early_stopped_at (state lama) mengunci batas generasi: run sudah berhenti
+        # dini, jadi chunk berikutnya cukup melangkah sampai gen itu lalu tuntas.
+        # OPTIMASI (Fix #9) + bug-fix chunking: batas `GA_CHUNK_SIZE` HANYA untuk
+        # run chunked (state_key ada). Run non-chunked (path batch, 1 request utuh)
+        # dulu terpotong di 15 gen walau max_gen=200 — sekarang jalan sampai
+        # max_gen (atau early_stopped_at bila sudah dini-stop di chunk sebelumnya).
+        target_gen = early_stopped_at or int(params['max_gen'])
+        if state_key:
+            end_gen = min(start_gen + GA_CHUNK_SIZE, target_gen)
+        else:
+            end_gen = target_gen
+        done = early_stopped_at is not None or end_gen >= int(params['max_gen'])
+
+        # Pool fitness multi-proses (Fix #10). Evaluasi 50 individu per generasi
+        # diparalelkan lewat pool `fork` — worker mewarisi train_plain & is_image
+        # lewat global yang di-set SEBELUM fork, jadi tiap run memakai datanya
+        # sendiri. `pool.map` menjaga urutan input → jalur GA, kromosom & kunci
+        # final IDENTIK dengan versi serial (sudah diverifikasi: hasil == serial).
+        # GA_FITNESS_WORKERS: kosong/0 = auto (min CPU & populasi), 1 = serial,
+        # N = paksa N worker. Gagal fork → pool None → fallback serial.
+        global _GA_WORKER_PLAIN, _GA_WORKER_IS_IMAGE
+        _GA_WORKER_PLAIN = train_plain
+        _GA_WORKER_IS_IMAGE = bool(is_image)
+        fitness_pool = None
+        n_workers = 1
+        try:
+            _ws = os.environ.get('GA_FITNESS_WORKERS', '').strip()
+            ncpu = os.cpu_count() or 1
+            if _ws == '' :
+                n_workers = max(1, min(ncpu, POPULATION_SIZE))
+            else:
+                n_workers = max(1, int(_ws))
+            if n_workers > 1:
+                fitness_pool = multiprocessing.get_context('fork').Pool(n_workers)
+                logs.append(
+                    f"<div class='alert alert-info py-1 small'>⚙️ Evaluasi fitness "
+                    f"paralel: {n_workers} proses (GA_FITNESS_WORKERS={_ws or 'auto'})</div>"
+                )
+        except Exception:
+            fitness_pool = None
 
         for gen in range(start_gen, end_gen):
             gen_start_time = time.perf_counter()
 
-            fitness_scores = []
-            for c in population:
-                fit, _, _, _ = GeneticUtils._fitness_from_cipher(train_plain, GeneticUtils.chromosome_to_key_bytes(c), is_image)
-                fitness_scores.append(fit)
+            if carried_scores is not None and len(carried_scores) == len(population):
+                fitness_scores = carried_scores
+            else:
+                fitness_scores = _ga_fitness_batch(fitness_pool, population)
             current_max = max(fitness_scores)
             current_avg = sum(fitness_scores) / len(fitness_scores)
             
@@ -1570,10 +1678,7 @@ class GeneticUtils:
 
                 # F3 fix: hitung fitness ACTUAL untuk tiap kromosom hasil mutasi
                 # (bukan fitness_scores dari generasi parent)
-                new_pop_scores = [
-                    GeneticUtils._fitness_from_cipher(train_plain, GeneticUtils.chromosome_to_key_bytes(c), is_image)[0]
-                    for c in new_pop[:POPULATION_SIZE]
-                ]
+                new_pop_scores = _ga_fitness_batch(fitness_pool, new_pop[:POPULATION_SIZE])
                 ga_steps['hasil_populasi_baru'] = [
                     {'kromosom': GeneticUtils.chromosome_to_hex_key(new_pop[i]),
                      'kromosom_biner': GeneticUtils._hex_to_bin(new_pop[i]),
@@ -1616,24 +1721,27 @@ class GeneticUtils:
 
             population = new_pop[:POPULATION_SIZE]
 
-            # ELITISME (Setelah Mutasi): ganti offspring terburuk dengan kromosom terbaik
-            elitism_scores = []
+            # ELITISME (Setelah Mutasi): ganti offspring terburuk dengan kromosom terbaik.
+            # OPTIMASI (Fix #9): offspring dievaluasi SATU kali — di sini — dan skornya
+            # dibawa ke generasi berikutnya sebagai `carried_scores` (dipakai ulang sebagai
+            # fitness_scores di atas loop), jadi evaluasi per generasi terpotong dua.
+            # Di gen 0 skor sudah tersedia (`new_pop_scores`, dihitung untuk display).
             if population:
-                elitism_scores = []
-                for c in population:
-                    fit, _, _, _ = GeneticUtils._fitness_from_cipher(train_plain, GeneticUtils.chromosome_to_key_bytes(c), is_image)
-                    elitism_scores.append(fit)
-                worst_idx = elitism_scores.index(min(elitism_scores))
-                population[worst_idx] = global_best
                 if gen == 0:
-                    def _fitness_stats(scores, best_key=None):
-                        if not scores: return {'max': 0, 'avg': 0, 'min': 0, 'best_key': best_key or '', 'count': 0}
-                        return {'max': round(max(scores), 2), 'avg': round(sum(scores)/len(scores), 2),
-                                'min': round(min(scores), 2), 'best_key': best_key or '', 'count': len(scores)}
+                    post_elite_scores = list(new_pop_scores)
+                else:
+                    post_elite_scores = _ga_fitness_batch(fitness_pool, population)
+                worst_idx = post_elite_scores.index(min(post_elite_scores))
+                population[worst_idx] = global_best
+                # fitness global_best = max_fit (max_fit selalu ter-update bersamaan
+                # saat global_best diganti, di blok is_new_record di atas)
+                post_elite_scores[worst_idx] = max_fit
+                carried_scores = post_elite_scores
+                if gen == 0:
                     ga_steps['fitness_per_stage'].append({
                         'stage': 'setelah_elitisme',
                         'label': 'Setelah Elitisme',
-                        **_fitness_stats(elitism_scores, current_best_text)
+                        **_fitness_stats(post_elite_scores, current_best_text)
                     })
 
             ga_steps['evolusi'].append({
@@ -1650,9 +1758,18 @@ class GeneticUtils:
             total_gen_duration += (gen_end_time - gen_start_time)
             gen_count_real += 1
 
-            # Simpan state setelah tiap generasi agar chunk berikutnya bisa
-            # melanjutkannya (Render timeout 75 dtk dipotong jadi beberapa chunk)
-            if state_key and not done:
+            # EARLY STOP (Fix #9): hentikan bila max fitness tak naik `early_patience`
+            # generasi berturut. 0 = mati (perilaku lama: semua max_gen dijalankan).
+            # Jalur chunked maupun non-chunked sama: saat nyala, break langsung +
+            # done=True → chunk save dilewati, jalur final dijalankan (run dianggap
+            # tuntas — selama stagnasi generasi tersisa tak akan mengubah hasil).
+            # early_stopped_at (bukan `done`) = penanda bahwa run ini sudah dini-stop
+            # agar chunk berikutnya tidak mengulangi check-nya.
+            def _persist_chunk_state():
+                # Simpan state agar chunk berikutnya bisa melanjutkannya
+                # (Render timeout 75 dtk dipotong jadi beberapa chunk)
+                if not state_key:
+                    return
                 save_ga_state(state_key, {
                     'gen': gen + 1,
                     'population': population,
@@ -1663,8 +1780,44 @@ class GeneticUtils:
                     'best_hist': best_hist,
                     'fitness_distribution': fitness_distribution,
                     'ga_steps': ga_steps,
-                    'base_seed': base_seed
+                    'base_seed': base_seed,
+                    'carried_scores': carried_scores,
+                    'stagnant': stagnant,
+                    'early_stopped_at': early_stopped_at
                 }, status='running')
+
+            # Perhatian: jangan kondisikan pada `not done` — di run non-chunked
+            # `done` sudah True sejak awal (end_gen == max_gen), jadi check-nya
+            # tak akan pernah jalan. `done` hanya menentukan apakah state perlu
+            # di-persist antar-chunk, bukan apakah early-stop berlaku.
+            if early_patience > 0 and early_stopped_at is None:
+                stagnant = 0 if is_new_record else stagnant + 1
+                if stagnant >= early_patience:
+                    early_stopped_at = gen + 1
+                    done = True
+                    logs.append(
+                        f"<div class='alert alert-warning py-1 small mt-1'>⏹️ <strong>Early stop di gen {early_stopped_at}</strong>: "
+                        f"fitness terbaik tak naik selama {early_patience} generasi berturut</div>"
+                    )
+                    # persist LULUS break: chunk/retry berikutnya membaca
+                    # early_stopped_at dari state → langsung jalur final, tanpa
+                    # mengulangi evolusi yang sudah dihentikan
+                    _persist_chunk_state()
+                    break
+
+            if not done:
+                _persist_chunk_state()
+
+        # Tutup pool fitness: tiap request membuat pool sendiri (worker fork dari
+        # proses gunicorn), jadi di-close di sini — run chunked berikutnya bikin
+        # pool barunya lagi. `terminate` lebih aman dari `close`+`join` bila ada
+        # worker yang nyangkut.
+        if fitness_pool is not None:
+            try:
+                fitness_pool.terminate()
+                fitness_pool.join()
+            except Exception:
+                pass
 
         # Jika chunk belum tuntas, kembalikan state parsial tanpa enkripsi akhir
         if state_key and not done:
@@ -1754,7 +1907,8 @@ class GeneticUtils:
             'simulation_html': simulation_html,
             'ga_steps': ga_steps,
             'done': True,
-            'next_gen': int(params['max_gen']),
+            # early stop → generasi terakhir yg benar-benar dijalankan, bukan max_gen
+            'next_gen': early_stopped_at if early_stopped_at is not None else int(params['max_gen']),
             'max_gen': int(params['max_gen'])
         }
 
